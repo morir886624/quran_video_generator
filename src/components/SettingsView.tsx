@@ -25,6 +25,11 @@ import {
   Info,
   Heart,
   Loader2,
+  Flame,
+  Share2,
+  Type,
+  Layers,
+  Bookmark,
 } from 'lucide-react';
 import {
   getStorageUsageSummary,
@@ -32,8 +37,12 @@ import {
   formatBytes,
 } from '@/lib/storage-db';
 import { getAudioCacheStats, clearEntireAudioCache } from '@/lib/audio-cache';
-import { UserPreferences } from '@/lib/preferences';
+import { UserPreferences, FONT_SIZE_PRESETS } from '@/lib/preferences';
 import { Reciter } from '@/types/quran';
+import {
+  UserEngagementStats,
+  loadAndTouchDailyStreak,
+} from '@/lib/user-engagement';
 
 interface SettingsViewProps {
   theme: 'dark' | 'light';
@@ -50,6 +59,8 @@ interface SettingsViewProps {
   onOpenRecitersModal: () => void;
   onOpenTranslationModal: () => void;
   onReplayOnboarding?: () => void;
+  engagementStats?: UserEngagementStats;
+  bookmarksCount?: number;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -59,14 +70,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdatePreferences,
   onResetPreferences,
   currentReciter,
-  onSelectReciter,
-  selectedTranslationId,
   selectedTranslationName,
-  onSelectTranslation,
   onOpenRecitersModal,
   onOpenTranslationModal,
   onReplayOnboarding,
+  engagementStats,
+  bookmarksCount = 0,
 }) => {
+  const [localStats] = useState<UserEngagementStats>(() =>
+    loadAndTouchDailyStreak()
+  );
+  const stats = engagementStats || localStats;
   // Modal visibility states
   const [activeModal, setActiveModal] = useState<
     'rate' | 'help' | 'privacy' | 'terms' | 'contact' | 'storage' | null
@@ -134,16 +148,102 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }, 1200);
   };
 
+  const handleInviteFriends = async () => {
+    const shareUrl =
+      typeof window !== 'undefined' ? window.location.origin : 'https://quran.com';
+    const shareMessage =
+      'Create stunning 9:16 Quran Reels, Shorts & Quote Cards or read with word-by-word meanings & gapless Qaris — 100% free on Quran Video Studio!';
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Quran Video Studio • Read & Create Reels',
+          text: shareMessage,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // user cancelled or fallback
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${shareMessage}\n${shareUrl}`);
+      showToast({
+        message: 'Invite link copied! Share it with friends & family.',
+        type: 'success',
+      });
+    } catch {
+      showToast({
+        message: 'Share Quran Video Studio with your friends & family!',
+        type: 'info',
+      });
+    }
+  };
+
   return (
     <div className="w-full max-w-lg mx-auto px-4 sm:px-6 py-4 pb-32 select-none animate-in fade-in duration-200">
-      {/* Centered iOS/Mobile Header */}
-      <div className="text-center py-3 mb-3">
+      {/* Centered Header */}
+      <div className="text-center py-2 mb-3">
         <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-          Settings
+          Profile &amp; Settings
         </h1>
       </div>
 
       <div className="space-y-6">
+        {/* =================================================================== */}
+        {/* 0. YOUR SPIRITUAL & CREATOR JOURNEY + SADAQAH JARIYAH SHARE CARD    */}
+        {/* =================================================================== */}
+        <section className="space-y-3">
+          <div className="p-4 rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 text-white shadow-lg shadow-emerald-900/20 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-xs flex items-center justify-center">
+                  <Flame className="w-5 h-5 text-amber-300 fill-amber-300" />
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold">
+                    {stats?.currentStreak || 1}-Day Quran Streak
+                  </div>
+                  <div className="text-[11px] text-emerald-100">
+                    Best streak: {stats?.bestStreak || 1}d • {stats?.totalActiveDays || 1} active days
+                  </div>
+                </div>
+              </div>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/15 text-amber-200">
+                Keep Going
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2 rounded-2xl bg-black/20 backdrop-blur-xs">
+                <div className="text-sm font-extrabold">{stats?.ayahsListened || 0}</div>
+                <div className="text-[10px] text-emerald-100">Ayahs Recited</div>
+              </div>
+              <div className="p-2 rounded-2xl bg-black/20 backdrop-blur-xs">
+                <div className="text-sm font-extrabold">
+                  {(stats?.videosExported || 0) + (stats?.cardsSaved || 0)}
+                </div>
+                <div className="text-[10px] text-emerald-100">Reels &amp; Cards</div>
+              </div>
+              <div className="p-2 rounded-2xl bg-black/20 backdrop-blur-xs">
+                <div className="text-sm font-extrabold flex items-center justify-center gap-1">
+                  <Bookmark className="w-3 h-3 text-amber-300 fill-amber-300" />
+                  <span>{bookmarksCount}</span>
+                </div>
+                <div className="text-[10px] text-emerald-100">Saved Ayahs</div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleInviteFriends}
+              className="w-full py-2.5 px-4 rounded-2xl bg-white hover:bg-emerald-50 text-emerald-900 font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+              <span>Invite Friends &amp; Share the Reward (Sadaqah Jariyah)</span>
+              <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+            </button>
+          </div>
+        </section>
         {/* =================================================================== */}
         {/* 1. GENERAL SECTION (MATCHING SCREENSHOT)                            */}
         {/* =================================================================== */}
@@ -327,6 +427,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
             </button>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            {/* Reading Font Size Presets */}
+            <div className="px-4 py-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3.5">
+                  <Type className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
+                  <div>
+                    <span className="text-[15px] font-medium text-slate-900 dark:text-white block">
+                      Reading Text Size
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Arabic {preferences.arabicFontSize}px • Translation {preferences.translationFontSize}px
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onResetPreferences}
+                  className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 pl-8">
+                {FONT_SIZE_PRESETS.map((preset) => {
+                  const isActive = preferences.arabicFontSize === preset.arabic;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        onUpdatePreferences({
+                          arabicFontSize: preset.arabic,
+                          translationFontSize: preset.translation,
+                        })
+                      }
+                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            {/* Word-by-Word Reading Default */}
+            <div className="flex items-center justify-between px-4 py-3.5">
+              <div className="flex items-center gap-3.5">
+                <Layers className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
+                <div>
+                  <span className="text-[15px] font-medium text-slate-900 dark:text-white block">
+                    Word-by-Word Meanings
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    Show word translations &amp; tap-to-hear audio in Reader
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdatePreferences({ showWordByWord: !preferences.showWordByWord })
+                }
+                aria-label="Toggle word by word meanings"
+                className={`w-12 h-7 rounded-full transition-colors relative cursor-pointer ${
+                  preferences.showWordByWord ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-1 shadow-sm ${
+                    preferences.showWordByWord ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
+            </div>
 
             <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
 

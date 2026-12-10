@@ -11,6 +11,7 @@ import {
 import { cleanTranslationText, fetchPersianTafsirSurah } from '@/lib/quran-api';
 import { getReciterAyahUrl, POPULAR_RECITERS } from '@/lib/constants';
 import { saveExportedVideo } from '@/lib/storage-db';
+import { incrementEngagementMetric } from '@/lib/user-engagement';
 import { ShareModal } from './ShareModal';
 import {
   Download,
@@ -117,6 +118,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   const [copiedPersian, setCopiedPersian] = useState(false);
   const [copiedTitle, setCopiedTitle] = useState(false);
   const [copiedDesc, setCopiedDesc] = useState(false);
+  const [copiedTiktok, setCopiedTiktok] = useState(false);
 
   // Save / Share states
   const [isSaving, setIsSaving] = useState(false);
@@ -370,6 +372,7 @@ Created with Quran Video Studio • Powered by Quran.com API
             },
           });
           savedToLibrary = true;
+          incrementEngagementMetric('videosExported', 1);
           onExportComplete?.();
         } catch (saveErr) {
           console.warn('Failed to save exported video to library:', saveErr);
@@ -1033,16 +1036,42 @@ Created with Quran Video Studio • Powered by Quran.com API
               </div>
             </div>
 
-            {/* YouTube Creator Suite with 1-Click Copy Buttons */}
+            {/* Multi-Platform Viral Creator Suite with 1-Click Copy Buttons */}
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                 <div className="flex items-center gap-2">
                   <YoutubeIcon className="w-4 h-4 text-red-500" />
-                  <span>YouTube Creator Copy Suite</span>
+                  <span>Viral Socials &amp; YouTube Copy Kit</span>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 normal-case">
                   For {activeResult.rangeStr}
                 </span>
+              </div>
+
+              {/* 0. TikTok / Instagram Reels Punchy Hook & Hashtags */}
+              <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-300/60 dark:border-emerald-800/60 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  <span>TikTok &amp; Instagram Reels Caption:</span>
+                  <button
+                    onClick={() =>
+                      copyToClipboard(
+                        `📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 220)}${activeResult.fullTranslationText.length > 220 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels #Islam`,
+                        setCopiedTiktok
+                      )
+                    }
+                    className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:text-emerald-500 transition-colors cursor-pointer"
+                  >
+                    {copiedTiktok ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedTiktok ? 'Copied!' : 'Copy Reels Caption'}</span>
+                  </button>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/80 border border-emerald-200/60 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text whitespace-pre-line">
+                  {`📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • ${reciterName}\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah`}
+                </div>
               </div>
 
               {/* 1. YouTube Title Box */}

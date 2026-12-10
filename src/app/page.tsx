@@ -42,7 +42,23 @@ import {
   saveVideoConfig,
   clearSavedVideoConfig,
 } from '@/lib/video-config-storage';
-import { OnboardingFlow } from '@/components/OnboardingFlow';
+import { OnboardingFlow, OnboardingSetupSelection } from '@/components/OnboardingFlow';
+import {
+  BookmarkedAyah,
+  LastReadPosition,
+  UserEngagementStats,
+  VIRAL_STUDIO_TEMPLATES,
+  loadBookmarks,
+  toggleBookmarkAyah,
+  saveBookmarks,
+  loadLastRead,
+  loadAndTouchDailyStreak,
+} from '@/lib/user-engagement';
+import {
+  getOrCreateDailySuggestions,
+  resolveSafeEndAyah,
+} from '@/lib/daily-suggestions';
+import { cleanTranslationText } from '@/lib/quran-api';
 import { Loader2 } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { stopBackgroundAudioSession } from '@/lib/background-audio';
@@ -79,6 +95,10 @@ export default function Home() {
   const [isAyahSelectionOpen, setIsAyahSelectionOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [bookmarks, setBookmarks] = useState<BookmarkedAyah[]>([]);
+  const [lastRead, setLastRead] = useState<LastReadPosition | null>(null);
+  const [engagementStats, setEngagementStats] = useState<UserEngagementStats | undefined>(undefined);
+  const inspireCursorRef = useRef<number>(0);
 
   // Native exit confirmation toast state
   const [showExitToast, setShowExitToast] = useState<boolean>(false);
@@ -177,6 +197,10 @@ export default function Home() {
       if (savedVideoCfg) {
         setVideoConfig((prev) => ({ ...prev, ...savedVideoCfg }));
       }
+
+      setBookmarks(loadBookmarks());
+      setLastRead(loadLastRead());
+      setEngagementStats(loadAndTouchDailyStreak());
     } catch {
       // ignore
     }
@@ -316,37 +340,142 @@ export default function Home() {
     });
   }, [selectedVerses, chapterAudioMap, currentChapterId, currentReciter]);
 
-  // Verse Selection Toggles
-  const handleToggleVerse = useCallback((verseKey: string) => {
-    const next = new Set(selectedVerseKeys);
-    if (next.has(verseKey)) {
-      if (next.size > 1) next.delete(verseKey);
-    } else {
-      next.add(verseKey);
-    }
+  // Smart, frustration-free Verse Selection Toggle:
+  // Never blocks the user with a non-contiguous error!
+  // - Tapping an unselected verse extends or jumps smoothly to a contiguous range.
+  // - Tapping a verse at the start/end of the range trims it; tapping inside focuses from that verse.
+  const handleToggleVerse = useCallback(
+    (verseKey: string) => {
+      const [chapStr, numStr] = verseKey.split(':');
+      const chapId = parseInt(chapStr, 10) || currentChapterId;
+      const tappedNum = parseInt(numStr, 10);
+      if (Number.isNaN(tappedNum)) return;
 
-    const selectedNumbers = Array.from(next)
-      .map(key => parseInt(key.split(':')[1], 10))
-      .sort((a, b) => a - b);
+      const currentNums = Array.from(selectedVerseKeys)
+        .map((k) => parseInt(k.split(':')[1], 10))
+        .filter((n) => !Number.isNaN(n))
+        .sort((a, b) => a - b);
 
-    let isContiguous = true;
-    for (let i = 1; i < selectedNumbers.length; i++) {
-      if (selectedNumbers[i] !== selectedNumbers[i - 1] + 1) {
-        isContiguous = false;
-        break;
+      if (currentNums.length === 0) {
+        setSelectedVerseKeys(new Set([`${chapId}:${tappedNum}`]));
+        return;
       }
-    }
 
-    if (!isContiguous) {
+      const minN = currentNums[0];
+      const maxN = currentNums[currentNums.length - 1];
+
+      let nextStart = minN;
+      let nextEnd = maxN;
+
+      if (selectedVerseKeys.has(verseKey)) {
+        if (minN === maxN) {
+          // Keep at least 1 verse selected
+          return;
+        } else if (tappedNum === minN) {
+          nextStart = minN + 1;
+        } else if (tappedNum === maxN) {
+          nextEnd = maxN - 1;
+        } else {
+          // Tapped inside an existing range -> focus cleanly on this single ayah
+          nextStart = tappedNum;
+          nextEnd = tappedNum;
+        }
+      } else {
+        // If tapped right next to or near current selection (within 8 ayahs), span contiguous range;
+        // otherwise start fresh selection at the tapped ayah so users never have to clear manually!
+        if (tappedNum < minN && minN - tappedNum <= 8) {
+          nextStart = tappedNum;
+        } else if (tappedNum > maxN && tappedNum - maxN <= 8) {
+          nextEnd = tappedNum;
+        } else {
+          nextStart = tappedNum;
+          nextEnd = tappedNum;
+        }
+      }
+
+      const nextSet = new Set<string>();
+      for (let i = nextStart; i <= nextEnd; i++) {
+        nextSet.add(`${chapId}:${i}`);
+      }
+      setSelectedVerseKeys(nextSet);
+    },
+    [selectedVerseKeys, currentChapterId]
+  );
+
+  // 1-Tap "Make Reel" from any Verse Card in Reader
+  const handleCreateReelFromVerse = useCallback(
+    (verseNumber: number) => {
+      const maxV = currentChapter?.verses_count || verses.length || verseNumber;
+      const safeEnd = resolveSafeEndAyah(
+        currentChapterId,
+        verseNumber,
+        Math.min(maxV, verseNumber + 2),
+        maxV
+      );
+      const keys = new Set<string>();
+      for (let i = verseNumber; i <= safeEnd; i++) {
+        keys.add(`${currentChapterId}:${i}`);
+      }
+      setSelectedVerseKeys(keys);
+      setActiveTab('studio');
       showToast({
-        message: "You cannot select ayahs in disorder. Please select ayahs one after another without skipping.",
-        type: "error"
+        message: `Loaded ${currentChapter?.name_simple || 'Surah'} (${
+          verseNumber === safeEnd ? `Ayah ${verseNumber}` : `Ayahs ${verseNumber}–${safeEnd}`
+        }) in Studio`,
+        type: 'success',
       });
-      return;
-    }
+    },
+    [currentChapter, verses.length, currentChapterId, showToast]
+  );
 
-    setSelectedVerseKeys(next);
-  }, [selectedVerseKeys, showToast]);
+  // 1-Tap "Inspire Me" in Studio: cycles through daily curated passages
+  const handleInspirePassage = useCallback(() => {
+    const { suggestions } = getOrCreateDailySuggestions(chapters);
+    if (!suggestions || suggestions.length === 0) return;
+    const pick = suggestions[inspireCursorRef.current % suggestions.length];
+    inspireCursorRef.current += 1;
+    loadChapterData(pick.surahId, pick.startAyah, pick.endAyah);
+    showToast({
+      message: `✨ Loaded ${pick.title}`,
+      type: 'success',
+    });
+  }, [chapters, loadChapterData, showToast]);
+
+  // Bookmark handlers
+  const bookmarkedKeys = useMemo(
+    () => new Set(bookmarks.map((b) => b.verseKey)),
+    [bookmarks]
+  );
+
+  const handleToggleBookmark = useCallback(
+    (verse: Verse) => {
+      const res = toggleBookmarkAyah({
+        verseKey: verse.verse_key,
+        chapterId: currentChapterId,
+        chapterName: currentChapter?.name_simple || `Surah #${currentChapterId}`,
+        chapterArabicName: currentChapter?.name_arabic,
+        verseNumber: verse.verse_number,
+        arabicSnippet: cleanTranslationText(verse.text_uthmani).slice(0, 120),
+        translationSnippet: cleanTranslationText(verse.translations?.[0]?.text || '').slice(0, 160),
+      });
+      setBookmarks(res.bookmarks);
+      showToast({
+        message: res.added
+          ? `Saved ${currentChapter?.name_simple || 'Surah'} ${verse.verse_key} to Bookmarks`
+          : `Removed ${verse.verse_key} from Bookmarks`,
+        type: 'info',
+      });
+    },
+    [currentChapterId, currentChapter, showToast]
+  );
+
+  const handleRemoveBookmark = useCallback((verseKey: string) => {
+    setBookmarks((prev) => {
+      const next = prev.filter((b) => b.verseKey !== verseKey);
+      saveBookmarks(next);
+      return next;
+    });
+  }, []);
 
   const handleSelectRange = useCallback(
     (start: number, end: number) => {
@@ -488,8 +617,7 @@ export default function Home() {
     loadChapterData(currentChapterId, undefined, undefined, def.translationId);
   }, [currentChapterId, loadChapterData]);
 
-  const handleToggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  const applyTheme = useCallback((nextTheme: 'dark' | 'light') => {
     setTheme(nextTheme);
     try {
       localStorage.setItem('quran_theme', nextTheme);
@@ -500,7 +628,26 @@ export default function Home() {
       document.documentElement.classList.remove('dark');
     }
     document.documentElement.setAttribute('data-theme', nextTheme);
+  }, []);
+
+  const handleToggleTheme = () => {
+    applyTheme(theme === 'dark' ? 'light' : 'dark');
   };
+
+  const handleApplyOnboardingSetup = useCallback(
+    (setup: OnboardingSetupSelection) => {
+      handleSelectReciter(setup.reciter);
+      if (setup.translationId !== selectedTranslationId) {
+        handleSelectTranslation(setup.translationId, setup.translationName);
+      }
+      const tpl = VIRAL_STUDIO_TEMPLATES.find((t) => t.id === setup.templateId);
+      if (tpl) {
+        setVideoConfig((prev) => ({ ...prev, ...tpl.configUpdates }));
+      }
+      setActiveTab(setup.startTab);
+    },
+    [handleSelectReciter, selectedTranslationId, handleSelectTranslation]
+  );
 
   // ---------------------------------------------------------------------------
   // PERSISTENCE: Check Previous Session & Storage on Mount
@@ -525,6 +672,15 @@ export default function Home() {
       .then((usage) => setCreationsCount(usage.videoCount))
       .catch(() => {});
   }, []);
+
+  const handleChangeTab = useCallback(
+    (tab: 'reader' | 'studio' | 'creations' | 'settings') => {
+      setActiveTab(tab);
+      setLastRead(loadLastRead());
+      setEngagementStats(loadAndTouchDailyStreak());
+    },
+    []
+  );
 
   useEffect(() => {
     refreshCreationsCount();
@@ -631,13 +787,19 @@ export default function Home() {
       {/* Android System Permissions Status Prompt */}
       <PermissionPrompt />
 
-      {/* Quran.com Mobile Top Navbar */}
+      {/* Top Navbar */}
       <QuranNavbar
         currentChapter={currentChapter}
-        onOpenSurahDrawer={() => setIsSurahDrawerOpen(true)}
+        onOpenSurahDrawer={() => {
+          setLastRead(loadLastRead());
+          setIsSurahDrawerOpen(true);
+        }}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleChangeTab}
         selectedVersesCount={selectedVerseKeys.size}
+        creationsCount={creationsCount}
+        streakDays={engagementStats?.currentStreak || 1}
+        bookmarksCount={bookmarks.length}
         theme={theme}
         onToggleTheme={handleToggleTheme}
       />
@@ -684,6 +846,11 @@ export default function Home() {
                 onSelectAllVerses={handleSelectAllVerses}
                 onClearVerses={handleClearVerses}
                 onSwitchChapter={(id) => loadChapterData(id)}
+                bookmarkedKeys={bookmarkedKeys}
+                onToggleBookmark={handleToggleBookmark}
+                onCreateReelFromVerse={handleCreateReelFromVerse}
+                onUpdatePreferences={handleUpdatePreferences}
+                chapters={chapters}
               />
             )}
 
@@ -702,12 +869,18 @@ export default function Home() {
                 onSelectReciter={handleSelectReciter}
                 onBackToReader={() => setActiveTab('reader')}
                 onOpenAyahSelection={() => setIsAyahSelectionOpen(true)}
+                onOpenTranslations={() => setIsTranslationModalOpen(true)}
+                selectedTranslationName={selectedTranslationName}
+                onInspirePassage={handleInspirePassage}
                 selectedVerseKeys={selectedVerseKeys}
                 selectedTranslationId={selectedTranslationId}
                 onLoadProject={handleResumeSession}
                 onResetNewProject={handleResetNewProject}
                 onViewInCreations={() => setActiveTab('creations')}
-                onExportComplete={refreshCreationsCount}
+                onExportComplete={() => {
+                  refreshCreationsCount();
+                  setEngagementStats(loadAndTouchDailyStreak());
+                }}
                 theme={theme}
                 onToggleTheme={handleToggleTheme}
               />
@@ -736,18 +909,18 @@ export default function Home() {
                 onOpenRecitersModal={() => setIsRecitersModalOpen(true)}
                 onOpenTranslationModal={() => setIsTranslationModalOpen(true)}
                 onReplayOnboarding={() => setShowOnboarding(true)}
+                engagementStats={engagementStats}
+                bookmarksCount={bookmarks.length}
               />
             )}
           </>
         )}
       </main>
 
-      {/* Quran.com Mobile Bottom Tab Navigation */}
+      {/* Mobile Bottom Tab Navigation */}
       <BottomTabBar
         activeTab={activeTab}
-        setActiveTab={(tab) => {
-          setActiveTab(tab);
-        }}
+        setActiveTab={handleChangeTab}
         selectedVersesCount={selectedVerseKeys.size}
         creationsCount={creationsCount}
       />
@@ -759,6 +932,9 @@ export default function Home() {
         chapters={chapters}
         currentChapterId={currentChapterId}
         onSelectChapter={(id, start, end) => loadChapterData(id, start, end)}
+        bookmarks={bookmarks}
+        onRemoveBookmark={handleRemoveBookmark}
+        lastRead={lastRead}
       />
 
       {/* Reciter Selector Modal */}
@@ -788,6 +964,7 @@ export default function Home() {
         onSelectRange={handleSelectRange}
         onSelectAllVerses={handleSelectAllVerses}
         onClearVerses={handleClearVerses}
+        onOpenSurahDrawer={() => setIsSurahDrawerOpen(true)}
       />
 
       {/* Surah Info Modal */}
@@ -810,6 +987,11 @@ export default function Home() {
         <OnboardingFlow
           onComplete={() => setShowOnboarding(false)}
           onExploreAsGuest={() => setShowOnboarding(false)}
+          theme={theme}
+          onSetTheme={applyTheme}
+          initialReciterId={currentReciter.id}
+          initialTranslationId={selectedTranslationId}
+          onApplySetup={handleApplyOnboardingSetup}
         />
       )}
 

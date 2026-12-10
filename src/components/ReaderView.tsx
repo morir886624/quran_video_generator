@@ -47,7 +47,12 @@ import {
   CircleOff,
   ScrollText,
   Gauge,
+  Bookmark,
+  ChevronLeft,
+  Minus,
+  Plus,
 } from 'lucide-react';
+import { saveLastRead, incrementEngagementMetric } from '@/lib/user-engagement';
 
 type SurahPlaybackMode = 'off' | 'next-chapter' | 'repeat-chapter' | 'repeat-ayah';
 
@@ -152,6 +157,11 @@ interface ReaderViewProps {
   onSelectAllVerses?: () => void;
   onClearVerses?: () => void;
   onSwitchChapter?: (chapterId: number) => void;
+  bookmarkedKeys?: Set<string>;
+  onToggleBookmark?: (verse: Verse) => void;
+  onCreateReelFromVerse?: (verseNumber: number) => void;
+  onUpdatePreferences?: (updates: Partial<UserPreferences>) => void;
+  chapters?: Chapter[];
 }
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
@@ -175,6 +185,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   onSelectAllVerses,
   onClearVerses,
   onSwitchChapter,
+  bookmarkedKeys = new Set(),
+  onToggleBookmark,
+  onCreateReelFromVerse,
+  onUpdatePreferences,
+  chapters = [],
 }) => {
   // ---------------------------------------------------------------------------
   // 1. Audio Playback & Sequential Recitation Pacer
@@ -487,6 +502,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
 
       playDirectUrl(url, targetIndex, initialSeekSeconds, () => {
+        saveLastRead({
+          chapterId: chapter.id,
+          chapterName: chapter.name_simple,
+          verseNumber: targetVerse.verse_number,
+          verseKey: targetVerse.verse_key,
+        });
+        incrementEngagementMetric('ayahsListened', 1);
         // Auto-scroll to active ayah if enabled and screen is visible
         if (autoScrollRef.current && typeof document !== 'undefined' && !document.hidden) {
           const el = document.getElementById(`verse-${targetVerse.verse_key}`);
@@ -1100,11 +1122,46 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // ---------------------------------------------------------------------------
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showWordByWord, setShowWordByWord] = useState<boolean>(
-    preferences?.showWordByWord ?? true
+    preferences?.showWordByWord ?? false
   );
   const [localScriptType, setLocalScriptType] = useState<ArabicScriptType>(
     preferences?.arabicScriptType || 'text_uthmani_tajweed'
   );
+  const [localArabicSizeOverride, setLocalArabicSizeOverride] = useState<number | null>(null);
+  const [localTransSizeOverride, setLocalTransSizeOverride] = useState<number | null>(null);
+  const localArabicSize = preferences?.arabicFontSize || localArabicSizeOverride || 34;
+  const localTransSize = preferences?.translationFontSize || localTransSizeOverride || 16;
+  const [playingWordId, setPlayingWordId] = useState<number | null>(null);
+  const wordAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const handleAdjustReaderFontSize = (delta: number) => {
+    const nextArabic = Math.max(24, Math.min(64, localArabicSize + delta * 4));
+    const nextTrans = Math.max(13, Math.min(26, localTransSize + delta * 1));
+    setLocalArabicSizeOverride(nextArabic);
+    setLocalTransSizeOverride(nextTrans);
+    onUpdatePreferences?.({
+      arabicFontSize: nextArabic,
+      translationFontSize: nextTrans,
+    });
+  };
+
+  const handlePlayWordAudio = (wordId: number, audioPath: string | null) => {
+    if (!audioPath) return;
+    if (wordAudioRef.current) {
+      try {
+        wordAudioRef.current.pause();
+      } catch {}
+    }
+    const fullUrl = audioPath.startsWith('http')
+      ? audioPath
+      : `https://audio.qurancdn.com/${audioPath.replace(/^\//, '')}`;
+    const wa = new Audio(fullUrl);
+    wordAudioRef.current = wa;
+    setPlayingWordId(wordId);
+    wa.onended = () => setPlayingWordId(null);
+    wa.onerror = () => setPlayingWordId(null);
+    wa.play().catch(() => setPlayingWordId(null));
+  };
 
   useEffect(() => {
     if (preferences?.showWordByWord !== undefined) {
@@ -1536,16 +1593,48 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
             {/* Word-by-Word Toggle */}
             <button
-              onClick={() => setShowWordByWord(!showWordByWord)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+              onClick={() => {
+                const next = !showWordByWord;
+                setShowWordByWord(next);
+                onUpdatePreferences?.({ showWordByWord: next });
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                 showWordByWord
-                  ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                   : 'bg-white dark:bg-[#0B1120] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
+              title="Show stacked word-by-word meanings & tap any word to hear pronunciation"
             >
               <Layers className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Word-by-Word</span>
+              <span>Word-by-Word</span>
             </button>
+
+            {/* Font Size Comfort Controls (A- / A+) */}
+            <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 p-0.5">
+              <button
+                type="button"
+                onClick={() => handleAdjustReaderFontSize(-1)}
+                disabled={localArabicSize <= 24}
+                className="px-2 py-1 rounded-lg text-xs font-extrabold text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-35 transition-colors flex items-center gap-0.5 cursor-pointer"
+                title="Decrease reading text size"
+              >
+                <Minus className="w-3 h-3" />
+                <span>A</span>
+              </button>
+              <span className="px-1.5 text-[10px] font-mono font-bold text-slate-400 select-none">
+                {localArabicSize}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleAdjustReaderFontSize(1)}
+                disabled={localArabicSize >= 64}
+                className="px-2 py-1 rounded-lg text-xs font-extrabold text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-35 transition-colors flex items-center gap-0.5 cursor-pointer"
+                title="Increase reading text size"
+              >
+                <span>A</span>
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
 
             <div className="hidden sm:block w-px h-6 bg-slate-200 dark:bg-slate-700 mx-1"></div>
 
@@ -1700,10 +1789,34 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       </a>
                     )}
 
+                    {/* Bookmark Verse Button */}
+                    {onToggleBookmark && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleBookmark(verse)}
+                        className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                          bookmarkedKeys.has(verse.verse_key)
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400'
+                        }`}
+                        title={
+                          bookmarkedKeys.has(verse.verse_key)
+                            ? 'Remove Bookmark'
+                            : 'Bookmark Ayah'
+                        }
+                      >
+                        <Bookmark
+                          className={`w-3.5 h-3.5 ${
+                            bookmarkedKeys.has(verse.verse_key) ? 'fill-current' : ''
+                          }`}
+                        />
+                      </button>
+                    )}
+
                     {/* Tafsir Expand Button */}
                     <button
                       onClick={() => toggleSingleVerseTafsir(verse.verse_key)}
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                         shouldShowTafsir
                           ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-700 dark:text-slate-300 border-slate-200 dark:border-transparent'
@@ -1711,45 +1824,56 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       title="Toggle Tafsir for this Ayah"
                     >
                       <BookOpen className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      <span>Tafsir</span>
+                      <span className="hidden xs:inline sm:inline">Tafsir</span>
                     </button>
                   </div>
 
-                  {/* "Select for Video" Toggle Button */}
-                  <button
-                    onClick={() => onToggleVerse(verse.verse_key)}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all ${
-                      isSelectedForVideo
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700/60'
-                    }`}
-                  >
-                    {isSelectedForVideo ? (
-                      <>
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        <span>In Video</span>
-                      </>
-                    ) : (
-                      <>
-                        <Square className="w-3.5 h-3.5" />
-                        <span>Add to Video</span>
-                      </>
+                  {/* Right Actions: 1-Tap "Make Reel" + Range Toggle */}
+                  <div className="flex items-center gap-1.5">
+                    {onCreateReelFromVerse && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateReelFromVerse(verse.verse_number)}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 transition-all active:scale-95 cursor-pointer"
+                        title="Open Studio starting from this Ayah"
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Make Reel</span>
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      onClick={() => onToggleVerse(verse.verse_key)}
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                        isSelectedForVideo
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700/60'
+                      }`}
+                      title={isSelectedForVideo ? 'Selected in Video Range' : 'Select for Video'}
+                    >
+                      {isSelectedForVideo ? (
+                        <>
+                          <CheckSquare className="w-3.5 h-3.5" />
+                          <span>Selected</span>
+                        </>
+                      ) : (
+                        <>
+                          <Square className="w-3.5 h-3.5" />
+                          <span>Select</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Arabic Calligraphy Verse Text */}
                 <div
                   className={`text-right font-semibold leading-[2.2] sm:leading-[2.4] tracking-wide mb-4 select-text flex flex-wrap flex-row-reverse ${
-                    !preferences?.arabicFontSize ? 'text-2xl sm:text-3xl md:text-4xl' : ''
-                  } ${
                     !preferences?.useCustomColors ? 'text-slate-900 dark:text-white' : ''
                   }`}
                   style={{
                     fontFamily: `"${preferences?.arabicFontFamily || 'Amiri Quran'}", serif`,
-                    fontSize: preferences?.arabicFontSize
-                      ? `${preferences.arabicFontSize}px`
-                      : undefined,
+                    fontSize: `${localArabicSize}px`,
                     color: preferences?.useCustomColors
                       ? preferences.arabicTextColor
                       : undefined,
@@ -1760,41 +1884,54 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     verse.words.map((w) => {
                       const scriptType = localScriptType;
                       // @ts-ignore
-                      let wordText = w[scriptType] || w.text_uthmani || w.text;
+                      const wordText = w[scriptType] || w.text_uthmani || w.text;
                       if (w.char_type_name === 'end') {
                         return (
                           <span
                             key={w.id}
-                            className="inline-block font-bold mx-2 relative group cursor-default"
+                            className="inline-flex items-center justify-center font-bold mx-2 my-1"
                             style={{
                               color: preferences?.accentColor || undefined,
-                              fontSize: preferences?.arabicFontSize
-                                ? `${Math.max(16, Math.round(preferences.arabicFontSize * 0.65))}px`
-                                : undefined,
+                              fontSize: `${Math.max(16, Math.round(localArabicSize * 0.65))}px`,
                             }}
                           >
                             ۝{verse.verse_number}
                           </span>
                         );
                       }
+                      const isWordPlaying = playingWordId === w.id;
                       return (
-                        <div key={w.id} className="relative group inline-block mx-1 sm:mx-1.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800/50 rounded-lg transition-colors px-1">
-                          {scriptType === 'text_uthmani_tajweed' ? (
-                             <span dangerouslySetInnerHTML={{ __html: wordText }} />
-                          ) : (
-                             <span>{wordText}</span>
-                          )}
-                          
-                          {/* Tooltip */}
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => handlePlayWordAudio(w.id, w.audio_url)}
+                          title={
+                            w.audio_url
+                              ? 'Tap to hear word pronunciation'
+                              : w.translation?.text || ''
+                          }
+                          className={`inline-flex flex-col items-center justify-between mx-1 sm:mx-1.5 my-1.5 px-2 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                            isWordPlaying
+                              ? 'bg-emerald-500/15 border-emerald-500 ring-1 ring-emerald-500/40 scale-105'
+                              : 'bg-slate-50/70 hover:bg-emerald-50/60 dark:bg-slate-800/40 dark:hover:bg-slate-800 border-slate-200/70 dark:border-slate-700/60'
+                          }`}
+                        >
+                          <span className="leading-[1.8]">
+                            {scriptType === 'text_uthmani_tajweed' ? (
+                              <span dangerouslySetInnerHTML={{ __html: wordText }} />
+                            ) : (
+                              <span>{wordText}</span>
+                            )}
+                          </span>
                           {w.translation?.text && (
-                            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-all duration-200 z-10 w-max max-w-[150px]">
-                              <div className="bg-slate-900 dark:bg-slate-800 text-white text-[11px] sm:text-xs font-sans px-2.5 py-1.5 rounded-lg shadow-xl text-center border border-slate-700/50">
-                                {w.translation.text}
-                                <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-slate-900 dark:border-t-slate-800"></div>
-                              </div>
-                            </div>
+                            <span
+                              dir="ltr"
+                              className="text-[10.5px] sm:text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400 leading-tight mt-1 max-w-[110px] truncate"
+                            >
+                              {w.translation.text}
+                            </span>
                           )}
-                        </div>
+                        </button>
                       );
                     })
                   ) : (
@@ -1806,9 +1943,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                           className="inline-block font-bold mx-2"
                           style={{
                             color: preferences?.accentColor || undefined,
-                            fontSize: preferences?.arabicFontSize
-                              ? `${Math.max(16, Math.round(preferences.arabicFontSize * 0.65))}px`
-                              : undefined,
+                            fontSize: `${Math.max(16, Math.round(localArabicSize * 0.65))}px`,
                           }}
                         >
                           ۝{verse.verse_number}
@@ -1818,21 +1953,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   )}
                 </div>
 
-
-
                 {/* Translation Display */}
                 <div
                   className={`text-left leading-relaxed font-normal select-text ${
-                    !preferences?.translationFontSize ? 'text-sm sm:text-base' : ''
-                  } ${
                     !preferences?.useCustomColors
                       ? 'text-slate-700 dark:text-slate-300'
                       : ''
                   }`}
                   style={{
-                    fontSize: preferences?.translationFontSize
-                      ? `${preferences.translationFontSize}px`
-                      : undefined,
+                    fontSize: `${localTransSize}px`,
                     color: preferences?.useCustomColors
                       ? preferences.translationTextColor
                       : undefined,
@@ -1886,6 +2015,59 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             );
           })}
         </div>
+
+        {/* End-of-Surah Continuity Navigation Cards */}
+        {onSwitchChapter && (
+          <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-3">
+            {chapter.id > 1 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchChapter(chapter.id - 1);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="p-4 rounded-2xl bg-white dark:bg-slate-900/70 hover:bg-emerald-50/50 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 text-left flex items-center gap-3 transition-all cursor-pointer group"
+              >
+                <ChevronLeft className="w-5 h-5 text-slate-400 group-hover:text-emerald-500 transition-colors shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Previous Surah
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate block">
+                    {chapters.find((c) => c.id === chapter.id - 1)?.name_simple ||
+                      `Surah #${chapter.id - 1}`}
+                  </span>
+                </div>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            {chapter.id < 114 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchChapter(chapter.id + 1);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="p-4 rounded-2xl bg-white dark:bg-slate-900/70 hover:bg-emerald-50/50 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 text-right flex items-center justify-end gap-3 transition-all cursor-pointer group"
+              >
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Next Surah
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate block">
+                    {chapters.find((c) => c.id === chapter.id + 1)?.name_simple ||
+                      `Surah #${chapter.id + 1}`}
+                  </span>
+                </div>
+                <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-emerald-500 transition-colors shrink-0" />
+              </button>
+            ) : (
+              <div />
+            )}
+          </div>
+        )}
       </section>
 
       {/* Floating Bottom Quick Video Action Pill */}

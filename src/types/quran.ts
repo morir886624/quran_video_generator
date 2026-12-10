@@ -224,6 +224,10 @@ export interface VideoConfig {
   // Atmosphere & Particles
   enableParticles?: boolean;
   particleType?: 'none' | 'stars' | 'geometric' | 'dust' | 'rain' | 'glow' | 'minimal';
+
+  // Studio UX & Sync Enhancements
+  wordHighlight?: boolean;
+  showSafeZones?: boolean;
 }
 
 export interface Tafsir {

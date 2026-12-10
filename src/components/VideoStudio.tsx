@@ -39,10 +39,14 @@ import {
   Trash2,
   Scissors,
   Image as ImageIcon,
+  Wand2,
+  Languages,
+  Shuffle,
 } from 'lucide-react';
 import { isAyahAudioCached, downloadVerseKeysAudio } from '@/lib/audio-cache';
 import { saveVideoConfig, clearSavedVideoConfig } from '@/lib/video-config-storage';
 import { storeCustomMedia, loadCustomMedia, clearCustomMedia } from '@/lib/custom-media-storage';
+import { VIRAL_STUDIO_TEMPLATES } from '@/lib/user-engagement';
 
 interface VideoStudioProps {
   chapter: Chapter | null;
@@ -56,6 +60,9 @@ interface VideoStudioProps {
   onSelectReciter: (reciter: Reciter) => void;
   onBackToReader: () => void;
   onOpenAyahSelection?: () => void;
+  onOpenTranslations?: () => void;
+  selectedTranslationName?: string;
+  onInspirePassage?: () => void;
   selectedVerseKeys?: Set<string>;
   selectedTranslationId?: number;
   onLoadProject?: (project: ProjectDraft) => void;
@@ -90,6 +97,9 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   onSelectReciter,
   onBackToReader,
   onOpenAyahSelection,
+  onOpenTranslations,
+  selectedTranslationName = 'Saheeh International',
+  onInspirePassage,
   selectedVerseKeys = new Set(),
   selectedTranslationId = 20,
   onLoadProject,
@@ -97,8 +107,10 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   onViewInCreations,
   onExportComplete,
 }) => {
-  // Main Tabs matching mockup: 'background' | 'typography' | 'color' | 'more'
-  const [activeTab, setActiveTab] = useState<'background' | 'typography' | 'color' | 'more'>('background');
+  // Main Tabs: 'templates' | 'background' | 'typography' | 'color' | 'more'
+  const [activeTab, setActiveTab] = useState<
+    'templates' | 'background' | 'typography' | 'color' | 'more'
+  >('templates');
 
   // Theme Preset Category: 'simple' | 'pictures'
   const getCategoryForPreset = (presetId: BackgroundPresetId): BackgroundPresetCategory => {
@@ -970,8 +982,8 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   const filteredThemes = THEMES.filter((t) => t.category === themeCategory);
 
   return (
-    <div className="w-full max-w-4xl lg:max-w-5xl mx-auto px-2 sm:px-4 py-2 sm:py-3 transition-colors pb-16 sm:pb-20">
-      {/* Main Studio Frame Mockup (Responsive to Light & Dark Mode) */}
+    <div className="w-full max-w-6xl mx-auto px-2 sm:px-4 py-2 sm:py-3 transition-colors pb-18 lg:pb-6">
+      {/* Main Studio Frame (Responsive Side-by-Side on Desktop, Portrait-First on Mobile) */}
       <VideoPreviewCanvas
         verses={verses}
         audioUrls={audioUrls}
@@ -980,46 +992,121 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
         onChangeConfig={onChangeConfig}
         isModalOpen={isReciterModalOpen || isExportModalOpen || isProjectsModalOpen || !!pendingVideoInterval}
         topBar={
-          <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 bg-white/95 dark:bg-[#0E1626] border-b border-slate-200/90 dark:border-slate-800/80 transition-colors z-20">
+          <div className="flex items-center justify-between gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white/95 dark:bg-[#0E1626] border-b border-slate-200/90 dark:border-slate-800/80 transition-colors z-20">
             {/* Range of Ayahs Selector (Left) */}
             <button
               onClick={onOpenAyahSelection || onBackToReader}
-              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-700/90 border border-slate-200/70 dark:border-slate-700/70 active:scale-95 transition-all text-left min-w-0 max-w-[calc(100%-80px)] shadow-2xs group"
-              title={onOpenAyahSelection ? "Click to change selected verses" : "Click to change selected verses in Reader"}
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-700/90 border border-slate-200/70 dark:border-slate-700/70 active:scale-95 transition-all text-left min-w-0 flex-1 shadow-2xs group cursor-pointer"
+              title="Tap to change Surah or Ayah range"
             >
-              <BookOpen className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0 group-hover:scale-105 transition-transform" />
+              <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 group-hover:scale-105 transition-transform" />
               <div className="flex flex-col min-w-0 truncate">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
                     {chapter?.name_simple || 'Surah'}
                   </span>
-                  <span className="text-[10px] sm:text-xs font-semibold text-emerald-600 dark:text-emerald-400 font-mono shrink-0 bg-emerald-500/10 dark:bg-emerald-400/10 px-1.5 py-0.5 rounded-md border border-emerald-500/20">
-                    {startAyah === endAyah ? `Ayah ${startAyah}` : `Ayahs ${startAyah}–${endAyah}`}
+                  <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono shrink-0 bg-emerald-500/10 dark:bg-emerald-400/15 px-1.5 py-0.2 rounded-md border border-emerald-500/25">
+                    {startAyah === endAyah ? `:${startAyah}` : `${startAyah}–${endAyah}`}
                   </span>
                 </div>
-                <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tap to change selection
+                <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                  Tap to pick verses
                 </span>
               </div>
             </button>
 
+            {/* Quick Voice Reciter Pill (1-Tap Access!) */}
+            <button
+              type="button"
+              onClick={() => setIsReciterModalOpen(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-700/90 border border-slate-200/70 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 text-[11px] font-bold active:scale-95 transition-all shrink-0 cursor-pointer max-w-[112px] sm:max-w-[140px]"
+              title={`Reciter: ${currentReciter.name} (Tap to change voice)`}
+            >
+              <Mic2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">{currentReciter.name.split(' ')[0]}</span>
+            </button>
+
+            {/* 1-Tap Daily Passage Inspiration Button */}
+            {onInspirePassage && (
+              <button
+                type="button"
+                onClick={onInspirePassage}
+                className="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-600 dark:text-amber-400 active:scale-95 transition-all shrink-0 cursor-pointer"
+                title="Inspire Me: Load a curated viral Quran passage"
+                aria-label="Inspire Me with a curated Quran passage"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+              </button>
+            )}
+
             {/* Export Button (Right) */}
             <button
               onClick={() => setIsExportModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white dark:text-slate-950 font-bold text-xs sm:text-sm shadow-md shadow-emerald-500/20 active:scale-95 transition-all shrink-0 cursor-pointer"
-              title="Export video"
+              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-500/20 active:scale-95 transition-all shrink-0 cursor-pointer"
+              title="Export HD video"
             >
               <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>Export</span>
             </button>
           </div>
         }
+        quickStrip={
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0 pr-0.5">
+              Styles:
+            </span>
+            {VIRAL_STUDIO_TEMPLATES.map((tpl) => {
+              const isTplActive =
+                !config.customMediaUrl &&
+                config.backgroundPreset === tpl.configUpdates.backgroundPreset &&
+                config.arabicTextColor === tpl.configUpdates.arabicTextColor;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => onChangeConfig(tpl.configUpdates)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border transition-all cursor-pointer ${
+                    isTplActive
+                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: tpl.accentDot }}
+                  />
+                  <span>{tpl.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        }
         categoryTabs={
-          <div className="grid grid-cols-4 gap-1 sm:gap-2">
+          <div className="grid grid-cols-5 gap-1">
+            {/* TAB 0: 1-TAP VIRAL TEMPLATES */}
+            <button
+              onClick={() => setActiveTab('templates')}
+              className={`flex flex-col items-center justify-center py-1 transition-all relative cursor-pointer ${
+                activeTab === 'templates'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <div className="w-5 h-5 flex items-center justify-center mb-0.5">
+                <Wand2 className={`w-4 h-4 ${activeTab === 'templates' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
+              </div>
+              <span className="text-[9.5px] sm:text-[10.5px] font-bold tracking-wider uppercase">
+                Templates
+              </span>
+              {activeTab === 'templates' && (
+                <div className="h-[2.5px] bg-emerald-600 dark:bg-emerald-400 rounded-full w-full mt-1.5 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
+              )}
+            </button>
+
             {/* TAB 1: BACKGROUND */}
             <button
               onClick={() => setActiveTab('background')}
-              className={`flex flex-col items-center justify-center py-1 transition-all relative ${
+              className={`flex flex-col items-center justify-center py-1 transition-all relative cursor-pointer ${
                 activeTab === 'background'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1028,18 +1115,18 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               <div className="w-5 h-5 flex items-center justify-center mb-0.5">
                 <Palette className={`w-4 h-4 ${activeTab === 'background' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
               </div>
-              <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase">
-                Background
+              <span className="text-[9.5px] sm:text-[10.5px] font-bold tracking-wider uppercase">
+                Backdrop
               </span>
               {activeTab === 'background' && (
                 <div className="h-[2.5px] bg-emerald-600 dark:bg-emerald-400 rounded-full w-full mt-1.5 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
               )}
             </button>
 
-            {/* TAB 2: TYPOGRAPHY */}
+            {/* TAB 2: TYPOGRAPHY & SUBTITLES */}
             <button
               onClick={() => setActiveTab('typography')}
-              className={`flex flex-col items-center justify-center py-1 transition-all relative ${
+              className={`flex flex-col items-center justify-center py-1 transition-all relative cursor-pointer ${
                 activeTab === 'typography'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1048,8 +1135,8 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               <div className="w-5 h-5 flex items-center justify-center mb-0.5">
                 <Type className={`w-4 h-4 ${activeTab === 'typography' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
               </div>
-              <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase">
-                Typography
+              <span className="text-[9.5px] sm:text-[10.5px] font-bold tracking-wider uppercase">
+                Subtitles
               </span>
               {activeTab === 'typography' && (
                 <div className="h-[2.5px] bg-emerald-600 dark:bg-emerald-400 rounded-full w-full mt-1.5 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
@@ -1059,7 +1146,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             {/* TAB 3: COLOR */}
             <button
               onClick={() => setActiveTab('color')}
-              className={`flex flex-col items-center justify-center py-1 transition-all relative ${
+              className={`flex flex-col items-center justify-center py-1 transition-all relative cursor-pointer ${
                 activeTab === 'color'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1068,18 +1155,18 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               <div className="w-5 h-5 flex items-center justify-center mb-0.5">
                 <CircleDot className={`w-4 h-4 ${activeTab === 'color' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
               </div>
-              <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase">
-                Color
+              <span className="text-[9.5px] sm:text-[10.5px] font-bold tracking-wider uppercase">
+                Colors
               </span>
               {activeTab === 'color' && (
                 <div className="h-[2.5px] bg-emerald-600 dark:bg-emerald-400 rounded-full w-full mt-1.5 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
               )}
             </button>
 
-            {/* TAB 4: MORE */}
+            {/* TAB 4: BRAND & FORMAT */}
             <button
               onClick={() => setActiveTab('more')}
-              className={`flex flex-col items-center justify-center py-1 transition-all relative ${
+              className={`flex flex-col items-center justify-center py-1 transition-all relative cursor-pointer ${
                 activeTab === 'more'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1088,8 +1175,8 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               <div className="w-5 h-5 flex items-center justify-center mb-0.5">
                 <Settings className={`w-4 h-4 ${activeTab === 'more' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
               </div>
-              <span className="text-[10px] sm:text-[11px] font-bold tracking-wider uppercase">
-                More
+              <span className="text-[9.5px] sm:text-[10.5px] font-bold tracking-wider uppercase">
+                Brand
               </span>
               {activeTab === 'more' && (
                 <div className="h-[2.5px] bg-emerald-600 dark:bg-emerald-400 rounded-full w-full mt-1.5 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
@@ -1098,6 +1185,129 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
           </div>
         }
       >
+        {/* Hidden File Input shared across Templates and Backdrop tabs */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*,video/*"
+          onChange={handleFileUpload}
+          className="hidden"
+        />
+
+        {/* TAB 0: 1-TAP VIRAL TEMPLATES */}
+        {activeTab === 'templates' && (
+          <div className="space-y-3 animate-in fade-in duration-150">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                  1-Tap Viral Looks
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Instant backdrop, glass card, calligraphy &amp; karaoke sync
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveStyle}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  justSaved
+                    ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                }`}
+                title="Save current look as your default brand preset"
+              >
+                {justSaved ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Saved!</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Save Brand</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {VIRAL_STUDIO_TEMPLATES.map((tpl) => {
+                const isSelected =
+                  !config.customMediaUrl &&
+                  config.backgroundPreset === tpl.configUpdates.backgroundPreset &&
+                  config.arabicTextColor === tpl.configUpdates.arabicTextColor;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => onChangeConfig(tpl.configUpdates)}
+                    style={{ background: tpl.previewGradient }}
+                    className={`relative p-3 rounded-2xl border text-left transition-all overflow-hidden cursor-pointer flex flex-col justify-between h-[82px] ${
+                      isSelected
+                        ? 'border-2 border-emerald-400 ring-2 ring-emerald-500/30 shadow-lg'
+                        : 'border-slate-200/40 dark:border-slate-700/70 hover:scale-[1.01]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-black/40 text-white/90 backdrop-blur-xs">
+                        {tpl.tag}
+                      </span>
+                      {isSelected && (
+                        <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-extrabold text-white drop-shadow truncate">
+                        {tpl.name}
+                      </span>
+                      <span
+                        className="font-quran text-sm font-bold drop-shadow"
+                        style={{ color: tpl.accentDot }}
+                      >
+                        آية
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick Shortcuts Row: Upload Custom Video/Photo or Change Subtitle Language */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 transition-all cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{config.customMediaUrl ? 'Change My Media' : 'Upload My Video/Photo'}</span>
+              </button>
+
+              {onOpenTranslations ? (
+                <button
+                  type="button"
+                  onClick={onOpenTranslations}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 transition-all cursor-pointer truncate"
+                >
+                  <Languages className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">{selectedTranslationName}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('background')}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 transition-all cursor-pointer"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>57+ Backdrops</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* TAB 1: BACKGROUND */}
         {activeTab === 'background' && (
@@ -1122,13 +1332,6 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   <span>{config.customMediaUrl ? 'Media Active' : 'Media'}</span>
                 </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,video/*"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
 
                 {/* Save Style Button */}
                 <button
@@ -1440,35 +1643,67 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 )}
               </div>
             </div>
+            {/* Background Contrast / Vignette Dim Slider */}
+            <div className="rounded-2xl bg-slate-50 dark:bg-[#08101E] border border-slate-200/90 dark:border-slate-800/80 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <span>Backdrop Dimming (Text Contrast)</span>
+                <span className="font-mono text-emerald-600 dark:text-emerald-400 text-[11px]">
+                  {Math.round((config.overlayOpacity ?? 0.48) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={85}
+                value={Math.round((config.overlayOpacity ?? 0.48) * 100)}
+                onChange={(e) =>
+                  onChangeConfig({ overlayOpacity: Number(e.target.value) / 100 })
+                }
+                className="w-full accent-emerald-500 dark:accent-emerald-400 bg-slate-200 dark:bg-slate-800 h-1 rounded-lg cursor-pointer"
+              />
+            </div>
           </div>
         )}
 
         {/* TAB 2: TYPOGRAPHY */}
         {activeTab === 'typography' && (
           <div className="space-y-2.5 animate-in fade-in duration-150">
-            {/* Translation & Subtitles with 1st/2nd Order and Cadre Selection */}
+            {/* Translation & Subtitles with Dynamic Language Picker, 1st/2nd Order and Cadre Selection */}
             <div className="space-y-2 rounded-2xl bg-slate-50 dark:bg-[#08101E] border border-slate-200/90 dark:border-slate-800/80 p-2.5 transition-colors">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-900 dark:text-white tracking-wide">
                   Translation &amp; Subtitles
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextShow = !config.showTranslation && !config.showPersianTafsir;
-                    onChangeConfig({
-                      showTranslation: nextShow,
-                      showPersianTafsir: nextShow ? config.showPersianTafsir : false,
-                    });
-                  }}
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-all ${
-                    config.showTranslation || config.showPersianTafsir
-                      ? 'bg-emerald-500/15 border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-400'
-                      : 'bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500'
-                  }`}
-                >
-                  {config.showTranslation || config.showPersianTafsir ? 'Active' : 'Off'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {onOpenTranslations && (
+                    <button
+                      type="button"
+                      onClick={onOpenTranslations}
+                      className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:border-emerald-500 transition-colors cursor-pointer"
+                      title="Choose primary translation language (50+ languages)"
+                    >
+                      <Languages className="w-3 h-3" />
+                      <span>Change Language</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextShow = !config.showTranslation && !config.showPersianTafsir;
+                      onChangeConfig({
+                        showTranslation: nextShow,
+                        showPersianTafsir: nextShow ? config.showPersianTafsir : false,
+                      });
+                    }}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                      config.showTranslation || config.showPersianTafsir
+                        ? 'bg-emerald-500/15 border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {config.showTranslation || config.showPersianTafsir ? 'Active' : 'Off'}
+                  </button>
+                </div>
               </div>
 
               {/* Order 1: First Subtitle under Arabic */}
@@ -1508,7 +1743,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   }}
                   className="w-full text-xs font-semibold rounded-xl bg-white dark:bg-[#0B1325] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs"
                 >
-                  <option value="translation-main">Translation (English - Saheeh Int.)</option>
+                  <option value="translation-main">Primary Translation ({selectedTranslationName})</option>
                   <option value="persian-mokhtasar">Persian (Tafsir-e-Mokhtasar)</option>
                   <option value="fr-tafsir-as-saadi">French (Tafsir As-Sa&apos;di)</option>
                   <option value="none">None (Hidden)</option>
@@ -1557,7 +1792,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <option value="none">None (Single Subtitle)</option>
                   <option value="persian-mokhtasar">Persian (Tafsir-e-Mokhtasar)</option>
                   <option value="fr-tafsir-as-saadi">French (Tafsir As-Sa&apos;di)</option>
-                  <option value="translation-main">Translation (English - Saheeh Int.)</option>
+                  <option value="translation-main">Primary Translation ({selectedTranslationName})</option>
                 </select>
               </div>
 
@@ -1738,6 +1973,21 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 }`}
               >
                 {config.glowEffect ? 'Active ✨' : 'Off'}
+              </button>
+            </div>
+
+            {/* Live Word Karaoke Highlight Toggle */}
+            <div className="flex items-center justify-between pt-1 text-xs text-slate-700 dark:text-slate-300">
+              <span>Live Word Karaoke Highlight</span>
+              <button
+                onClick={() => onChangeConfig({ wordHighlight: !config.wordHighlight })}
+                className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                  config.wordHighlight
+                    ? 'bg-emerald-500/15 border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {config.wordHighlight ? 'Active 🎙️' : 'Off'}
               </button>
             </div>
 
@@ -1961,6 +2211,36 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <span className="text-[10px] font-bold block">16:9 Wide</span>
                 </button>
               </div>
+            </div>
+
+            {/* Creator Channel Watermark & Branding */}
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Channel Watermark / Handle
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeConfig({ showWatermark: !config.showWatermark })}
+                  className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-all cursor-pointer ${
+                    config.showWatermark !== false
+                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-500'
+                  }`}
+                >
+                  {config.showWatermark !== false ? 'Visible' : 'Hidden'}
+                </button>
+              </div>
+              {config.showWatermark !== false && (
+                <input
+                  type="text"
+                  maxLength={42}
+                  value={config.watermarkText ?? ''}
+                  onChange={(e) => onChangeConfig({ watermarkText: e.target.value })}
+                  placeholder="@YourChannel • Powered by Quran.com"
+                  className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                />
+              )}
             </div>
 
             {/* Video & Voice Speed Selector in a Single Row */}

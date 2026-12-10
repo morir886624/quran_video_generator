@@ -8,9 +8,7 @@ import {
   Particle,
   renderVideoFrame,
 } from '@/lib/video-engine';
-import {
-  StitchedAudioPlayer,
-} from '@/lib/audio-stitcher';
+import { StitchedAudioPlayer } from '@/lib/audio-stitcher';
 import { BACKGROUND_PRESETS } from '@/lib/constants';
 import { fetchPersianTafsirSurah } from '@/lib/quran-api';
 import {
@@ -22,17 +20,22 @@ import {
   Volume2,
   Volume1,
   VolumeX,
+  Smartphone,
+  Camera,
+  Check,
+  SlidersHorizontal,
+  Heart,
+  MessageCircle,
+  Share2,
 } from 'lucide-react';
 import { useBackButton } from '@/lib/back-button';
 import {
   updateBackgroundAudioSession,
   stopBackgroundAudioSession,
 } from '@/lib/background-audio';
+import { incrementEngagementMetric } from '@/lib/user-engagement';
+import { useToast } from './ToastProvider';
 
-/**
- * Solid rounded triangle icon matching user uploaded media
- * (pointing down for collapse, pointing up for expand)
- */
 export const TriangleIcon: React.FC<{ direction: 'down' | 'up'; className?: string }> = ({
   direction,
   className = 'w-3.5 h-3.5 fill-current',
@@ -57,6 +60,7 @@ interface VideoPreviewCanvasProps {
   onChangeConfig?: (updates: Partial<VideoConfig>) => void;
   onActiveVerseChange?: (verse: Verse, index: number) => void;
   topBar?: React.ReactNode;
+  quickStrip?: React.ReactNode;
   categoryTabs?: React.ReactNode;
   children?: React.ReactNode;
   isModalOpen?: boolean;
@@ -70,10 +74,12 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
   onChangeConfig,
   onActiveVerseChange,
   topBar,
+  quickStrip,
   categoryTabs,
   children,
   isModalOpen = false,
 }) => {
+  const { showToast } = useToast();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playerRef = useRef<StitchedAudioPlayer | null>(null);
   const particlesRef = useRef<Particle[]>([]);
@@ -123,8 +129,9 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
   const playbackSpeed = config.playbackSpeed || 1.0;
   const [persianTafsirMap, setPersianTafsirMap] = useState<Record<number, string>>({});
   const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const [showSafeZones, setShowSafeZones] = useState(false);
+  const [justSavedCard, setJustSavedCard] = useState(false);
 
-  // Track page visibility to suspend 1080p canvas rendering & background video when screen is off or app minimized
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const handleVis = () => setIsPageHidden(document.hidden);
@@ -133,40 +140,29 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     return () => document.removeEventListener('visibilitychange', handleVis);
   }, []);
 
-  // Close editing drawer on back button if open
   useBackButton(isToolsOpen, () => setIsToolsOpen(false), 20);
 
   const currentStitchKey = `${audioUrls.join(',')}|${verses.map((v) => v.verse_key).join(',')}`;
-
   const currentVerse = verses[currentAyahIndex] || verses[0] || null;
 
-  // Load Persian Tafsir when chapter or edition changes or showPersianTafsir is enabled
   useEffect(() => {
     if (!chapter?.id || !config.showPersianTafsir) return;
-
     let isMounted = true;
     fetchPersianTafsirSurah(chapter.id, config.persianTafsirEdition)
       .then((map) => {
-        if (isMounted) {
-          setPersianTafsirMap(map);
-        }
+        if (isMounted) setPersianTafsirMap(map);
       })
-      .catch((err) => {
-        console.error('Failed to load Persian tafsir for canvas:', err);
-      });
-
+      .catch((err) => console.error('Failed to load Persian tafsir for canvas:', err));
     return () => {
       isMounted = false;
     };
   }, [chapter?.id, config.showPersianTafsir, config.persianTafsirEdition]);
 
-  // Initialize particles when config or aspect ratio changes
   useEffect(() => {
     const { width, height } = getCanvasDimensions(config.aspectRatio, 1080);
     particlesRef.current = createParticles(45, width, height);
   }, [config.aspectRatio, config.backgroundPreset]);
 
-  // Load custom media element if custom URL is provided or API Image is selected
   useEffect(() => {
     if (config.backgroundPreset === 'api-image' && currentVerse?.image_url) {
       const img = new Image();
@@ -230,18 +226,14 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
         setMediaRevision((r) => r + 1);
       };
 
-      const onFrameReady = () => {
-        setMediaRevision((r) => r + 1);
-      };
+      const onFrameReady = () => setMediaRevision((r) => r + 1);
 
       const onEnded = () => {
         const { start } = videoIntervalRef.current;
         try {
           vid.currentTime = start;
         } catch {}
-        if (!vid.paused) {
-          vid.play().catch(() => {});
-        }
+        if (!vid.paused) vid.play().catch(() => {});
       };
 
       vid.addEventListener('loadedmetadata', onLoadedMetadata);
@@ -275,7 +267,6 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     }
   }, [config.customMediaUrl, config.customMediaType, config.backgroundPreset, currentVerse?.image_url]);
 
-  // Play background video ONLY when studio preview is actively playing and visible on screen
   useEffect(() => {
     const el = customMediaElRef.current;
     if (!(el instanceof HTMLVideoElement)) return;
@@ -288,14 +279,12 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     }
   }, [isPlaying, isPageHidden, isModalOpen, mediaRevision]);
 
-  // Notify parent of active verse
   useEffect(() => {
     if (currentVerse && onActiveVerseChange) {
       onActiveVerseChange(currentVerse, currentAyahIndex);
     }
   }, [currentVerse, currentAyahIndex, onActiveVerseChange]);
 
-  // Automatically pause canvas video playback whenever a modal is opened
   useEffect(() => {
     if (isModalOpen && playerRef.current) {
       playerRef.current.pause();
@@ -303,10 +292,8 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     }
   }, [isModalOpen]);
 
-  // Initialize and stitch audio whenever selected verses or audioUrls change
   useEffect(() => {
     if (audioUrls.length === 0 || verses.length === 0) return;
-
     let isCancelled = false;
 
     if (!playerRef.current) {
@@ -314,8 +301,6 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     }
     const player = playerRef.current;
     player.setPlaybackRate(playbackSpeed);
-
-    // Fully stop any existing playback and reset UI play state on audio change
     player.stop();
     setIsPlaying(false);
     setCurrentAyahIndex(0);
@@ -353,7 +338,6 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     };
   }, [audioUrls, verses, currentStitchKey]);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       hasActiveBackgroundSessionRef.current = false;
@@ -371,7 +355,6 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
   const togglePlay = useCallback(async () => {
     if (!playerRef.current) return;
     const player = playerRef.current;
-
     if (isPlaying) {
       player.pause();
       setIsPlaying(false);
@@ -399,7 +382,6 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     }
   }, [currentAyahIndex]);
 
-  // Keep lock-screen MediaSession & Android Foreground Service synchronized during Studio playback
   useEffect(() => {
     if (isPlaying) {
       hasActiveBackgroundSessionRef.current = true;
@@ -447,8 +429,7 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
   }, [isPlaying, currentVerse, chapter?.name_simple, currentTime, totalDuration, playbackSpeed, handleNext, handlePrev]);
 
   const handleRestart = useCallback(() => {
-    if (!playerRef.current) return;
-    playerRef.current.seek(0);
+    playerRef.current?.seek(0);
   }, []);
 
   const handleScrubberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -465,32 +446,26 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     }
   }, [isMuted, volume]);
 
-  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = parseFloat(e.target.value);
-    setVolume(val);
-    if (val > 0 && isMuted) {
-      setIsMuted(false);
-    }
-    if (playerRef.current) {
-      playerRef.current.setVolume(val);
-    }
-  }, [isMuted]);
+  const handleVolumeChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const val = parseFloat(e.target.value);
+      setVolume(val);
+      if (val > 0 && isMuted) setIsMuted(false);
+      playerRef.current?.setVolume(val);
+    },
+    [isMuted]
+  );
 
-  // Sync playback speed to player and background video whenever playbackSpeed changes
   useEffect(() => {
     if (playerRef.current) {
       playerRef.current.setPlaybackRate(playbackSpeed);
     }
     if (customMediaElRef.current instanceof HTMLVideoElement) {
-      customMediaElRef.current.playbackRate = playbackSpeed;
       const vid = customMediaElRef.current;
       vid.preservesPitch = true;
-      (vid as any).webkitPreservesPitch = true;
-      (vid as any).mozPreservesPitch = true;
+      (vid as HTMLVideoElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = true;
+      (vid as HTMLVideoElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = true;
       vid.playbackRate = playbackSpeed;
-      vid.preservesPitch = true;
-      (vid as any).webkitPreservesPitch = true;
-      (vid as any).mozPreservesPitch = true;
     }
   }, [playbackSpeed]);
 
@@ -499,29 +474,47 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     const nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.length;
     const nextSpeed = speeds[nextIdx];
     onChangeConfig?.({ playbackSpeed: nextSpeed });
-    if (playerRef.current) {
-      playerRef.current.setPlaybackRate(nextSpeed);
-    }
-    if (customMediaElRef.current instanceof HTMLVideoElement) {
-      customMediaElRef.current.playbackRate = nextSpeed;
-      const vid = customMediaElRef.current;
-      vid.preservesPitch = true;
-      (vid as any).webkitPreservesPitch = true;
-      (vid as any).mozPreservesPitch = true;
-      vid.playbackRate = nextSpeed;
-      vid.preservesPitch = true;
-      (vid as any).webkitPreservesPitch = true;
-      (vid as any).mozPreservesPitch = true;
-    }
   }, [playbackSpeed, onChangeConfig]);
 
-  // Main Canvas Render Loop (runs continuous 60fps ONLY when actively playing & visible; otherwise renders single static frame on demand)
-  useEffect(() => {
-    if (isPageHidden) return;
-
+  // 1-Tap Instant 1080p Ayah Quote Card (PNG) Snapshot
+  const handleSaveInstantCard = (e: React.MouseEvent) => {
+    e.stopPropagation();
     const canvas = canvasRef.current;
     if (!canvas) return;
+    try {
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const surahSlug = (chapter?.name_simple || 'quran').toLowerCase().replace(/\s+/g, '-');
+        const ayahNum = currentVerse?.verse_number || 1;
+        a.href = url;
+        a.download = `${surahSlug}-ayah-${ayahNum}-card.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+        incrementEngagementMetric('cardsSaved', 1);
+        setJustSavedCard(true);
+        setTimeout(() => setJustSavedCard(false), 2000);
+        showToast({
+          message: `Saved HD Ayah Quote Card (${chapter?.name_simple || 'Surah'} : ${ayahNum})!`,
+          type: 'success',
+        });
+      }, 'image/png');
+    } catch {
+      showToast({
+        message: 'Could not export image card from custom media.',
+        type: 'error',
+      });
+    }
+  };
 
+  // Main Canvas Render Loop
+  useEffect(() => {
+    if (isPageHidden) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -539,13 +532,17 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
       const frameTotalProgress = live
         ? live.totalProgress
         : totalDuration > 0
-          ? Math.min(currentTime / totalDuration, 1)
-          : verseProgress;
+        ? Math.min(currentTime / totalDuration, 1)
+        : verseProgress;
       const activeVerseObj =
         live && verses[live.currentVerseIndex] ? verses[live.currentVerseIndex] : currentVerse;
 
       const activeMedia = customMediaElRef.current;
-      if (activeMedia instanceof HTMLVideoElement && activeMedia.readyState >= 1 && !activeMedia.seeking) {
+      if (
+        activeMedia instanceof HTMLVideoElement &&
+        activeMedia.readyState >= 1 &&
+        !activeMedia.seeking
+      ) {
         const { start, end } = videoIntervalRef.current;
         const vidDur =
           Number.isFinite(activeMedia.duration) && activeMedia.duration > 0
@@ -589,11 +586,11 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
       drawFrame(performance.now(), false);
       let cancelled = false;
       if (typeof document !== 'undefined' && document.fonts?.ready) {
-        document.fonts.ready.then(() => {
-          if (!cancelled) {
-            drawFrame(performance.now(), false);
-          }
-        }).catch(() => {});
+        document.fonts.ready
+          .then(() => {
+            if (!cancelled) drawFrame(performance.now(), false);
+          })
+          .catch(() => {});
       }
       return () => {
         cancelled = true;
@@ -635,185 +632,295 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
   };
 
   return (
-    <div className="w-full max-w-[380px] sm:max-w-xl md:max-w-2xl lg:max-w-3xl mx-auto rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl shadow-slate-300/40 dark:shadow-black overflow-hidden flex flex-col relative transition-all h-[calc(100dvh-4rem-env(safe-area-inset-bottom,0px)-9px)] sm:h-[calc(100dvh-9.5rem-env(safe-area-inset-bottom,0px))] sm:min-h-[580px] sm:max-h-[1050px]">
-      {/* Joint Top Bar at the top of the video frame */}
-      <div className="shrink-0 z-20">
-        {topBar}
-      </div>
+    <div className="w-full max-w-[420px] sm:max-w-xl lg:max-w-6xl mx-auto">
+      {/* Desktop 2-Column Studio Grid | Mobile Single-Column Portrait Studio */}
+      <div className="lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start">
+        {/* LEFT COLUMN (Mobile Full Frame): Preview Canvas + Audio Console */}
+        <div className="lg:col-span-6 xl:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl shadow-slate-300/40 dark:shadow-black overflow-hidden flex flex-col relative bg-white dark:bg-[#0E1626] transition-all h-[calc(100dvh-4rem-env(safe-area-inset-bottom,0px)-4.5rem)] sm:h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px))] lg:h-[calc(100dvh-6.2rem)] lg:min-h-[600px] lg:max-h-[880px]">
+          {/* Joint Top Bar */}
+          <div className="shrink-0 z-20">{topBar}</div>
 
-      {/* Video Canvas Container (Top Half) */}
-      <div
-        className="relative w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden cursor-pointer transition-all duration-300 ease-in-out bg-slate-950"
-        onClick={togglePlay}
-      >
-        <canvas
-          ref={canvasRef}
-          className="w-full h-full object-contain"
-        />
-      </div>
+          {/* Video Canvas Container */}
+          <div
+            className="relative w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden cursor-pointer bg-slate-950 group"
+            onClick={togglePlay}
+          >
+            <canvas ref={canvasRef} className="w-full h-full object-contain" />
 
-      {/* Exterior Open/Close Button on Top Right of modal using relative positions */}
-      <div className={`relative w-full flex justify-end  -mb-px z-30 pointer-events-none transition-all duration-300 ease-in-out shrink-0 ${
-        isToolsOpen ? '-mt-[188px] sm:-mt-[198px]' : '-mt-8'
-      }`}>
-        <button
-          type="button"
-          onClick={() => setIsToolsOpen(!isToolsOpen)}
-          style={{
-            borderTopLeftRadius: '14px',
-            borderTopRightRadius: '14px',
-            borderBottomLeftRadius: '0px',
-            borderBottomRightRadius: '0px',
-          }}
-          className={`pointer-events-auto relative flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-tab-top rounded-t-2xl rounded-b-none text-xs sm:text-sm font-bold transition-all shadow-md border active:scale-95 cursor-pointer ${
-            isToolsOpen
-              ? 'bg-white/95 dark:bg-[#0E1626]/95 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/90 dark:border-slate-700/90 border-b-0'
-              : 'bg-emerald-500 hover:bg-emerald-600 text-white dark:text-slate-950 border-emerald-400 border-b-0 shadow-emerald-500/20'
-          }`}
-          title={isToolsOpen ? 'Close Tools' : 'Open Tools'}
-          aria-label={isToolsOpen ? 'Close Tools' : 'Open Tools'}
-        >
-          <span>{isToolsOpen ? 'Close Tools' : 'Open Tools'}</span>
-          <TriangleIcon direction={isToolsOpen ? 'down' : 'up'} className="w-2.5 h-2.5 fill-current" />
-        </button>
-      </div>
+            {/* Top Floating Canvas Utility Pills (Safe Zone & Instant PNG Quote Card) */}
+            <div
+              className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {config.aspectRatio === '9:16' && (
+                <button
+                  type="button"
+                  onClick={() => setShowSafeZones((prev) => !prev)}
+                  title="Preview TikTok / Reels / Shorts UI safe zones"
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition-all cursor-pointer ${
+                    showSafeZones
+                      ? 'bg-emerald-500/90 text-white border-emerald-400 shadow-md'
+                      : 'bg-black/55 hover:bg-black/75 text-white/85 border-white/15'
+                  }`}
+                >
+                  <Smartphone className="w-3 h-3" />
+                  <span>Safe Zone</span>
+                </button>
+              )}
 
-      {/* Docked Mobile Studio Editor & Audio Console */}
-      <div className={`rounded-b-2xl shrink-0 bg-white/95 dark:bg-[#0E1626]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800/80 px-3.5 sm:px-5 pt-3 pb-3 sm:pb-4 flex flex-col gap-2 sm:gap-2.5 z-20 transition-all duration-300 ease-in-out ${
-        isToolsOpen ? 'shadow-[0_-12px_30px_rgba(0,0,0,0.3)]' : 'shadow-xl dark:shadow-2xl'
-      }`}>
-        {/* Fixed at top of tools modal: Category Tabs */}
-        {isToolsOpen && categoryTabs && (
-          <div className="shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 pb-1.5">
-            {categoryTabs}
-          </div>
-        )}
-
-        {/* Scrollable Tool Options using space at bottom of page like before */}
-        {isToolsOpen && (
-          <div className="flex flex-col gap-2.5 max-h-[260px] sm:max-h-[300px] md:max-h-[340px] overflow-y-auto no-scrollbar animate-in fade-in slide-in-from-bottom-2 duration-200 rounded-t-lg">
-            {children}
-          </div>
-        )}
-
-        {/* Integrated Gapless Audio Player & Scrubber */}
-        <div className={`space-y-2.5 transition-colors ${isToolsOpen ? 'pt-2 border-t border-slate-200/80 dark:border-slate-800/80' : ''}`}>
-          {/* 1. Scrubber Track */}
-          <div className="flex items-center gap-2.5 px-0.5">
-            <span className="text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 min-w-[28px] tabular-nums">
-              {formatSeconds(currentTime)}
-            </span>
-            <div className="relative flex-1 flex items-center">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="0.1"
-                value={totalDuration > 0 ? (currentTime / totalDuration) * 100 : 0}
-                onChange={handleScrubberChange}
-                className="w-full accent-emerald-500 dark:accent-emerald-400 bg-slate-200 dark:bg-slate-800 h-1.5 sm:h-2 rounded-full cursor-pointer transition-colors"
-                title="Seek position"
-              />
-            </div>
-            <span className="text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 min-w-[28px] text-right tabular-nums">
-              {formatSeconds(totalDuration)}
-            </span>
-          </div>
-
-          {/* 2. Primary Transport Controls & Volume */}
-          <div className="flex items-center justify-between px-1 sm:px-3 pt-0.5 sm:pt-1">
-            {/* Left Controls: Speed, Restart, Previous */}
-            <div className="flex items-center gap-1 sm:gap-2 flex-1 justify-start">
-              {/* Playback Speed Pill Button */}
               <button
-                onClick={handleCycleSpeed}
-                className="min-w-[34px] sm:min-w-[40px] px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-[10.5px] sm:text-xs font-bold font-mono text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200/60 dark:border-slate-700/60 active:scale-95 transition-all cursor-pointer"
-                title={`Playback speed: ${playbackSpeed.toFixed(1)}x (Click to cycle)`}
-                aria-label={`Playback speed: ${playbackSpeed.toFixed(1)}x`}
+                type="button"
+                onClick={handleSaveInstantCard}
+                title="Save instant HD Ayah Quote Image (PNG) for Stories & Status"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition-all cursor-pointer ${
+                  justSavedCard
+                    ? 'bg-emerald-500 text-white border-emerald-400 shadow-md'
+                    : 'bg-black/55 hover:bg-black/75 text-white/90 border-white/15'
+                }`}
               >
-                {playbackSpeed.toFixed(1)}x
-              </button>
-
-              {/* Restart */}
-              <button
-                onClick={handleRestart}
-                className="p-1.5 sm:p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 active:scale-95 transition-all cursor-pointer"
-                title="Restart recitation"
-                aria-label="Restart recitation"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-
-              {/* Previous Ayah */}
-              <button
-                onClick={handlePrev}
-                disabled={currentAyahIndex === 0}
-                className="p-1.5 sm:p-2 rounded-xl text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 disabled:opacity-25 disabled:pointer-events-none active:scale-95 transition-all cursor-pointer"
-                title="Previous Ayah"
-                aria-label="Previous Ayah"
-              >
-                <SkipBack className="w-4 h-4 sm:w-4.5 sm:h-4.5 fill-current" />
-              </button>
-            </div>
-
-            {/* Center: Play / Pause Hero Button */}
-            <div className="flex items-center justify-center shrink-0 px-1 sm:px-2">
-              <button
-                onClick={togglePlay}
-                className="w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-emerald-500 dark:bg-emerald-400 hover:bg-emerald-600 dark:hover:bg-emerald-300 text-white dark:text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
-                title={isPlaying ? 'Pause' : 'Play'}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-              >
-                {isPlaying ? (
-                  <Pause className="w-5 h-5 fill-current" />
+                {justSavedCard ? (
+                  <>
+                    <Check className="w-3 h-3 stroke-[3]" />
+                    <span>Saved PNG!</span>
+                  </>
                 ) : (
+                  <>
+                    <Camera className="w-3 h-3 text-amber-300" />
+                    <span>Save Card</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Active Ayah Counter Pill (Top Left of Canvas) */}
+            {verses.length > 1 && (
+              <div className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[10px] font-mono font-bold text-white/90 pointer-events-none">
+                Ayah {currentVerse?.verse_number || 1} ({currentAyahIndex + 1}/{verses.length})
+              </div>
+            )}
+
+            {/* Center Tap-to-Play Affordance Overlay (Shown only when paused) */}
+            {!isPlaying && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div className="w-13 h-13 rounded-full bg-black/45 group-hover:bg-emerald-500/85 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shadow-xl transition-all duration-200 group-hover:scale-105">
                   <Play className="w-5 h-5 fill-current ml-0.5" />
-                )}
-              </button>
-            </div>
+                </div>
+              </div>
+            )}
 
-            {/* Right Controls: Next, Volume Mute & Slider */}
-            <div className="flex items-center gap-1 sm:gap-1.5 flex-1 justify-end">
-              {/* Next Ayah */}
-              <button
-                onClick={handleNext}
-                disabled={currentAyahIndex >= verses.length - 1}
-                className="p-1.5 sm:p-2 rounded-xl text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 disabled:opacity-25 disabled:pointer-events-none active:scale-95 transition-all cursor-pointer"
-                title="Next Ayah"
-                aria-label="Next Ayah"
-              >
-                <SkipForward className="w-4 h-4 sm:w-4.5 sm:h-4.5 fill-current" />
-              </button>
+            {/* 9:16 TikTok / Reels / Shorts Safe-Zone Guide Overlay (Preview-only, never exported!) */}
+            {showSafeZones && config.aspectRatio === '9:16' && (
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-10">
+                <div className="relative h-full aspect-[9/16] max-w-full border border-dashed border-emerald-400/50">
+                  {/* Top platform header danger zone */}
+                  <div className="absolute top-0 inset-x-0 h-[11%] bg-rose-500/10 border-b border-dashed border-rose-400/40 flex items-center justify-center">
+                    <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-rose-200/90 bg-black/50 px-2 py-0.5 rounded">
+                      Reels / TikTok Top Bar
+                    </span>
+                  </div>
+                  {/* Right-side social action icons zone */}
+                  <div className="absolute right-1.5 bottom-[20%] flex flex-col items-center gap-3 opacity-70">
+                    <div className="w-7 h-7 rounded-full bg-white/20 border border-white/30 flex items-center justify-center text-white">
+                      <Heart className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="w-7 h-7 rounded-full bg-white/20 border border-white/30 flex items-center justify-center text-white">
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="w-7 h-7 rounded-full bg-white/20 border border-white/30 flex items-center justify-center text-white">
+                      <Share2 className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                  {/* Bottom caption & audio marquee zone */}
+                  <div className="absolute bottom-0 inset-x-0 h-[18%] bg-rose-500/10 border-t border-dashed border-rose-400/40 flex flex-col justify-end p-2.5">
+                    <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-rose-200/90 bg-black/50 px-2 py-0.5 rounded w-fit">
+                      Caption &amp; Hashtags Overlay Zone
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
-              {/* Volume Mute */}
-              <button
-                onClick={handleToggleMute}
-                className="p-1.5 sm:p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
-                title={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
-                aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
-              >
-                {isMuted || volume === 0 ? (
-                  <VolumeX className="w-4 h-4 text-rose-500 dark:text-rose-400" />
-                ) : volume < 0.5 ? (
-                  <Volume1 className="w-4 h-4" />
-                ) : (
-                  <Volume2 className="w-4 h-4" />
-                )}
-              </button>
-
-              {/* Volume Slider */}
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={isMuted ? 0 : volume}
-                onChange={handleVolumeChange}
-                className="w-12 sm:w-20 md:w-24 accent-emerald-500 dark:accent-emerald-400 bg-slate-200 dark:bg-slate-800 h-1.5 sm:h-2 rounded-full cursor-pointer transition-colors"
-                title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
-                aria-label="Volume slider"
+          {/* Mobile Open/Close Customize Drawer Handle (Hidden on lg+ since right panel is always open!) */}
+          <div
+            className={`lg:hidden relative w-full flex justify-end -mb-px z-30 pointer-events-none transition-all duration-300 ease-in-out shrink-0 ${
+              isToolsOpen ? '-mt-[188px] sm:-mt-[198px]' : '-mt-8'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setIsToolsOpen(!isToolsOpen)}
+              className={`pointer-events-auto relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-tab-top text-xs font-bold transition-all shadow-md border active:scale-95 cursor-pointer ${
+                isToolsOpen
+                  ? 'bg-white/95 dark:bg-[#0E1626]/95 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/90 dark:border-slate-700/90 border-b-0'
+                  : 'bg-emerald-500 hover:bg-emerald-600 text-white dark:text-slate-950 border-emerald-400 border-b-0 shadow-emerald-500/20'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{isToolsOpen ? 'Hide Style Tools' : 'Customize Style'}</span>
+              <TriangleIcon
+                direction={isToolsOpen ? 'down' : 'up'}
+                className="w-2.5 h-2.5 fill-current"
               />
+            </button>
+          </div>
+
+          {/* Docked Audio Console & Mobile Drawer */}
+          <div
+            className={`shrink-0 bg-white/95 dark:bg-[#0E1626]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800/80 px-3.5 sm:px-5 pt-2.5 pb-3 flex flex-col gap-2 z-20 transition-all duration-300 ease-in-out ${
+              isToolsOpen ? 'shadow-[0_-12px_30px_rgba(0,0,0,0.3)]' : ''
+            }`}
+          >
+            {/* Mobile Quick Strip when drawer is closed (1-tap templates & voice!) */}
+            {!isToolsOpen && quickStrip && (
+              <div className="lg:hidden pb-1 border-b border-slate-100 dark:border-slate-800/70">
+                {quickStrip}
+              </div>
+            )}
+
+            {/* Mobile Expanded Drawer Tools */}
+            {isToolsOpen && categoryTabs && (
+              <div className="lg:hidden shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 pb-1.5">
+                {categoryTabs}
+              </div>
+            )}
+
+            {isToolsOpen && (
+              <div className="lg:hidden flex flex-col gap-2.5 max-h-[250px] sm:max-h-[290px] overflow-y-auto no-scrollbar animate-in fade-in slide-in-from-bottom-2 duration-200">
+                {children}
+              </div>
+            )}
+
+            {/* Audio Scrubber & Transport Controls */}
+            <div
+              className={`space-y-2 transition-colors ${
+                isToolsOpen ? 'lg:pt-0 pt-2 lg:border-t-0 border-t border-slate-200/80 dark:border-slate-800/80' : ''
+              }`}
+            >
+              <div className="flex items-center gap-2.5 px-0.5">
+                <span className="text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 min-w-[28px] tabular-nums">
+                  {formatSeconds(currentTime)}
+                </span>
+                <div className="relative flex-1 flex items-center">
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    value={totalDuration > 0 ? (currentTime / totalDuration) * 100 : 0}
+                    onChange={handleScrubberChange}
+                    className="w-full accent-emerald-500 dark:accent-emerald-400 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full cursor-pointer transition-colors"
+                    title="Seek position"
+                  />
+                </div>
+                <span className="text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 min-w-[28px] text-right tabular-nums">
+                  {formatSeconds(totalDuration)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between px-1 sm:px-2">
+                <div className="flex items-center gap-1 sm:gap-2 flex-1 justify-start">
+                  <button
+                    onClick={handleCycleSpeed}
+                    className="min-w-[36px] px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-[11px] font-bold font-mono text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200/60 dark:border-slate-700/60 active:scale-95 transition-all cursor-pointer"
+                    title="Cycle playback speed"
+                  >
+                    {playbackSpeed.toFixed(playbackSpeed % 1 === 0 ? 1 : 2).replace(/0$/, '')}x
+                  </button>
+
+                  <button
+                    onClick={handleRestart}
+                    className="p-1.5 sm:p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 active:scale-95 transition-all cursor-pointer"
+                    title="Restart recitation"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    onClick={handlePrev}
+                    disabled={currentAyahIndex === 0}
+                    className="p-1.5 sm:p-2 rounded-xl text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 disabled:opacity-25 disabled:pointer-events-none active:scale-95 transition-all cursor-pointer"
+                    title="Previous Ayah"
+                  >
+                    <SkipBack className="w-4 h-4 fill-current" />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-center shrink-0 px-2">
+                  <button
+                    onClick={togglePlay}
+                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-emerald-500 dark:bg-emerald-400 hover:bg-emerald-600 dark:hover:bg-emerald-300 text-white dark:text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+                    title={isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-5 h-5 fill-current" />
+                    ) : (
+                      <Play className="w-5 h-5 fill-current ml-0.5" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1 sm:gap-1.5 flex-1 justify-end">
+                  <button
+                    onClick={handleNext}
+                    disabled={currentAyahIndex >= verses.length - 1}
+                    className="p-1.5 sm:p-2 rounded-xl text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 disabled:opacity-25 disabled:pointer-events-none active:scale-95 transition-all cursor-pointer"
+                    title="Next Ayah"
+                  >
+                    <SkipForward className="w-4 h-4 fill-current" />
+                  </button>
+
+                  <button
+                    onClick={handleToggleMute}
+                    className="p-1.5 sm:p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                    title={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                  >
+                    {isMuted || volume === 0 ? (
+                      <VolumeX className="w-4 h-4 text-rose-500 dark:text-rose-400" />
+                    ) : volume < 0.5 ? (
+                      <Volume1 className="w-4 h-4" />
+                    ) : (
+                      <Volume2 className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={isMuted ? 0 : volume}
+                    onChange={handleVolumeChange}
+                    className="hidden sm:block w-14 accent-emerald-500 dark:accent-emerald-400 bg-slate-200 dark:bg-slate-800 h-1 rounded-full cursor-pointer"
+                    title="Volume"
+                  />
+                </div>
+              </div>
             </div>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN (Always Visible on Desktop lg+): Full Studio Customization Workspace */}
+        <div className="hidden lg:flex lg:col-span-6 xl:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E1626] shadow-xl p-5 flex-col gap-4 lg:h-[calc(100dvh-6.2rem)] lg:min-h-[600px] lg:max-h-[880px]">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Studio Design &amp; Audio Controls
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Pick a 1-tap template or fine-tune backdrop, subtitles, colors &amp; branding
+              </p>
+            </div>
+          </div>
+
+          {categoryTabs && (
+            <div className="shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 pb-2">
+              {categoryTabs}
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto pr-1 space-y-3 custom-scrollbar">
+            {children}
           </div>
         </div>
       </div>

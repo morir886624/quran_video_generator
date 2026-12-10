@@ -437,16 +437,76 @@ function drawCenterVerse(
     ctx.shadowBlur = 24;
   }
 
-  // Draw Arabic Calligraphy Lines
-  ctx.fillStyle = config.arabicTextColor || '#FFFFFF';
+  // Draw Arabic Calligraphy Lines (with optional RTL live word karaoke highlight)
+  const baseArabicColor = config.arabicTextColor || '#FFFFFF';
+  const highlightActive = Boolean(config.wordHighlight && progress > 0 && progress < 1);
   ctx.font = `600 ${arabicFontSize}px "${config.arabicFontFamily || 'Amiri Quran'}", "Amiri", serif`;
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  arabicLines.forEach((line, idx) => {
-    const lineY = startArabicY + idx * arabicLineHeight;
-    ctx.fillText(line, width / 2, lineY);
-  });
+  if (!highlightActive) {
+    ctx.fillStyle = baseArabicColor;
+    ctx.textAlign = 'center';
+    arabicLines.forEach((line, idx) => {
+      const lineY = startArabicY + idx * arabicLineHeight;
+      ctx.fillText(line, width / 2, lineY);
+    });
+  } else {
+    // Count total words across wrapped lines for smooth RTL recitation sync
+    const lineTokens = arabicLines.map((l) => l.split(/\s+/).filter(Boolean));
+    const totalWords = lineTokens.reduce((acc, arr) => acc + arr.length, 0);
+    const activeWordCutoff = Math.min(totalWords, Math.max(1, Math.ceil(progress * totalWords)));
+    let runningWordIdx = 0;
+
+    arabicLines.forEach((line, idx) => {
+      const lineY = startArabicY + idx * arabicLineHeight;
+      const tokens = lineTokens[idx];
+      if (tokens.length <= 1) {
+        runningWordIdx += tokens.length;
+        const isLit = runningWordIdx <= activeWordCutoff;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isLit ? (accentColor || '#10B981') : baseArabicColor;
+        ctx.globalAlpha = isLit ? 1 : 0.82;
+        ctx.fillText(line, width / 2, lineY);
+        ctx.globalAlpha = 1;
+        return;
+      }
+
+      // Measure full line so words stay centered while lighting up right-to-left
+      const fullWidth = ctx.measureText(line).width;
+      let cursorRight = width / 2 + fullWidth / 2;
+      const spaceWidth = ctx.measureText(' ').width;
+      ctx.textAlign = 'right';
+
+      tokens.forEach((tok, tIdx) => {
+        runningWordIdx += 1;
+        const isCurrentWord = runningWordIdx === activeWordCutoff;
+        const isPastWord = runningWordIdx < activeWordCutoff;
+        const tokWidth = ctx.measureText(tok).width;
+
+        if (isCurrentWord) {
+          ctx.save();
+          ctx.shadowColor = accentColor || '#10B981';
+          ctx.shadowBlur = 28;
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillText(tok, cursorRight, lineY);
+          ctx.restore();
+        } else if (isPastWord) {
+          ctx.fillStyle = baseArabicColor;
+          ctx.globalAlpha = 1;
+          ctx.fillText(tok, cursorRight, lineY);
+        } else {
+          ctx.fillStyle = baseArabicColor;
+          ctx.globalAlpha = 0.75;
+          ctx.fillText(tok, cursorRight, lineY);
+          ctx.globalAlpha = 1;
+        }
+
+        cursorRight -= tokWidth + (tIdx < tokens.length - 1 ? spaceWidth : 0);
+      });
+    });
+    ctx.textAlign = 'center';
+    ctx.globalAlpha = 1;
+  }
 
   // Reset shadow for subtitles
   ctx.shadowBlur = 0;
