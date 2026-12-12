@@ -119,6 +119,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   const [copiedTitle, setCopiedTitle] = useState(false);
   const [copiedDesc, setCopiedDesc] = useState(false);
   const [copiedTiktok, setCopiedTiktok] = useState(false);
+  const [copyKitTab, setCopyKitTab] = useState<'reels' | 'youtube' | 'verses'>('reels');
 
   // Save / Share states
   const [isSaving, setIsSaving] = useState(false);
@@ -1036,157 +1037,191 @@ Created with Quran Video Studio • Powered by Quran.com API
               </div>
             </div>
 
-            {/* Multi-Platform Viral Creator Suite with 1-Click Copy Buttons */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                <div className="flex items-center gap-2">
+            {/* Multi-Platform Viral Creator Suite with Clean Platform Tabs */}
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                   <YoutubeIcon className="w-4 h-4 text-red-500" />
-                  <span>Viral Socials &amp; YouTube Copy Kit</span>
+                  <span>Viral Copy Kit</span>
+                  <span className="text-[11px] font-semibold text-slate-400 normal-case">
+                    ({activeResult.rangeStr})
+                  </span>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 normal-case">
-                  For {activeResult.rangeStr}
-                </span>
-              </div>
 
-              {/* 0. TikTok / Instagram Reels Punchy Hook & Hashtags */}
-              <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-300/60 dark:border-emerald-800/60 space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                  <span>TikTok &amp; Instagram Reels Caption:</span>
-                  <button
-                    onClick={() =>
-                      copyToClipboard(
-                        `📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 220)}${activeResult.fullTranslationText.length > 220 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels #Islam`,
-                        setCopiedTiktok
-                      )
-                    }
-                    className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:text-emerald-500 transition-colors cursor-pointer"
-                  >
-                    {copiedTiktok ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedTiktok ? 'Copied!' : 'Copy Reels Caption'}</span>
-                  </button>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/80 border border-emerald-200/60 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text whitespace-pre-line">
-                  {`📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • ${reciterName}\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah`}
-                </div>
-              </div>
-
-              {/* 1. YouTube Title Box */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span>YouTube Video Title:</span>
-                  <button
-                    onClick={() => copyToClipboard(activeResult.youtubeTitle, setCopiedTitle)}
-                    className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors"
-                  >
-                    {copiedTitle ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedTitle ? 'Copied!' : 'Copy Title'}</span>
-                  </button>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-xs text-slate-900 dark:text-white font-medium select-text">
-                  {activeResult.youtubeTitle}
+                {/* Platform Segmented Pills */}
+                <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/70">
+                  {(
+                    [
+                      { id: 'reels', label: 'TikTok / Reels' },
+                      { id: 'youtube', label: 'YouTube' },
+                      { id: 'verses', label: 'Arabic & Text' },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setCopyKitTab(t.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        copyKitTab === t.id
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* 2. Selected Arabic Verses Box with Copy Icon */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span>Selected Verses (Arabic Text):</span>
-                  <button
-                    onClick={() => copyToClipboard(activeResult.fullArabicText, setCopiedArabic)}
-                    className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors"
-                  >
-                    {copiedArabic ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedArabic ? 'Copied Arabic!' : 'Copy Arabic'}</span>
-                  </button>
-                </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-right font-quran text-base sm:text-lg text-emerald-950 dark:text-amber-200 select-text max-h-28 overflow-y-auto leading-loose">
-                  {activeResult.fullArabicText}
-                </div>
-              </div>
-
-              {/* 3. Translation Box with Copy Icon */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span>Verses Translation:</span>
-                  <button
-                    onClick={() =>
-                      copyToClipboard(activeResult.fullTranslationText, setCopiedTrans)
-                    }
-                    className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors"
-                  >
-                    {copiedTrans ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedTrans ? 'Copied Translation!' : 'Copy Translation'}</span>
-                  </button>
-                </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text max-h-28 overflow-y-auto whitespace-pre-line leading-relaxed">
-                  {activeResult.fullTranslationText}
-                </div>
-              </div>
-
-              {/* 3b. Persian Tafsir Box with Copy Icon */}
-              {config.showPersianTafsir && activeResult.fullPersianText && (
-                <div className="p-3.5 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-300">
-                    <span>Persian Tafsir (تفسیر فارسی):</span>
+              {/* TAB 1: TikTok / Instagram Reels Punchy Hook & Hashtags */}
+              {copyKitTab === 'reels' && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-300/60 dark:border-emerald-800/60 space-y-2 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    <span>Ready-to-Paste Reels / TikTok Caption:</span>
                     <button
                       onClick={() =>
-                        copyToClipboard(activeResult.fullPersianText, setCopiedPersian)
+                        copyToClipboard(
+                          `📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 220)}${activeResult.fullTranslationText.length > 220 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels #Islam`,
+                          setCopiedTiktok
+                        )
                       }
-                      className="flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:text-amber-500 transition-colors"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
                     >
-                      {copiedPersian ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      {copiedTiktok ? (
+                        <Check className="w-3.5 h-3.5" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      <span>{copiedPersian ? 'Copied Tafsir!' : 'Copy Persian Tafsir'}</span>
+                      <span>{copiedTiktok ? 'Copied!' : 'Copy Caption'}</span>
                     </button>
                   </div>
-                  <div
-                    className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text max-h-28 overflow-y-auto whitespace-pre-line leading-relaxed font-persian text-right"
-                    dir="rtl"
-                  >
-                    {activeResult.fullPersianText}
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-emerald-200/60 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text whitespace-pre-line leading-relaxed">
+                    {`📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 180)}${activeResult.fullTranslationText.length > 180 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah`}
                   </div>
                 </div>
               )}
 
-              {/* 4. Complete Description with Copy Icon */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span>Full YouTube Description &amp; Tags:</span>
-                  <button
-                    onClick={() => copyToClipboard(activeResult.youtubeDescription, setCopiedDesc)}
-                    className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors"
-                  >
-                    {copiedDesc ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedDesc ? 'Copied Description!' : 'Copy Full Description'}</span>
-                  </button>
+              {/* TAB 2: YouTube Shorts Title & Full Description */}
+              {copyKitTab === 'youtube' && (
+                <div className="space-y-3 animate-in fade-in duration-150">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <span>YouTube Video Title:</span>
+                      <button
+                        onClick={() => copyToClipboard(activeResult.youtubeTitle, setCopiedTitle)}
+                        className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors cursor-pointer"
+                      >
+                        {copiedTitle ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedTitle ? 'Copied!' : 'Copy Title'}</span>
+                      </button>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-xs text-slate-900 dark:text-white font-medium select-text">
+                      {activeResult.youtubeTitle}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <span>Full YouTube Description &amp; Tags:</span>
+                      <button
+                        onClick={() => copyToClipboard(activeResult.youtubeDescription, setCopiedDesc)}
+                        className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors cursor-pointer"
+                      >
+                        {copiedDesc ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedDesc ? 'Copied Description!' : 'Copy Full Description'}</span>
+                      </button>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-[11px] text-slate-600 dark:text-slate-400 select-text max-h-28 overflow-y-auto whitespace-pre-line font-mono">
+                      {activeResult.youtubeDescription}
+                    </div>
+                  </div>
                 </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-[11px] text-slate-600 dark:text-slate-400 select-text max-h-24 overflow-y-auto whitespace-pre-line font-mono">
-                  {activeResult.youtubeDescription}
+              )}
+
+              {/* TAB 3: Arabic, Translation & Tafsir Text */}
+              {copyKitTab === 'verses' && (
+                <div className="space-y-3 animate-in fade-in duration-150">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <span>Selected Verses (Arabic Text):</span>
+                      <button
+                        onClick={() => copyToClipboard(activeResult.fullArabicText, setCopiedArabic)}
+                        className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors cursor-pointer"
+                      >
+                        {copiedArabic ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedArabic ? 'Copied Arabic!' : 'Copy Arabic'}</span>
+                      </button>
+                    </div>
+                    <div
+                      dir="rtl"
+                      className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-right font-quran text-base sm:text-lg text-emerald-950 dark:text-amber-200 select-text max-h-28 overflow-y-auto leading-loose"
+                    >
+                      {activeResult.fullArabicText}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <span>Verses Translation:</span>
+                      <button
+                        onClick={() =>
+                          copyToClipboard(activeResult.fullTranslationText, setCopiedTrans)
+                        }
+                        className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition-colors cursor-pointer"
+                      >
+                        {copiedTrans ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedTrans ? 'Copied Translation!' : 'Copy Translation'}</span>
+                      </button>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text max-h-28 overflow-y-auto whitespace-pre-line leading-relaxed">
+                      {activeResult.fullTranslationText}
+                    </div>
+                  </div>
+
+                  {config.showPersianTafsir && activeResult.fullPersianText && (
+                    <div className="p-3.5 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-300">
+                        <span>Persian Tafsir (تفسیر فارسی):</span>
+                        <button
+                          onClick={() =>
+                            copyToClipboard(activeResult.fullPersianText, setCopiedPersian)
+                          }
+                          className="flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:text-amber-500 transition-colors cursor-pointer"
+                        >
+                          {copiedPersian ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{copiedPersian ? 'Copied Tafsir!' : 'Copy Persian Tafsir'}</span>
+                        </button>
+                      </div>
+                      <div
+                        className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text max-h-28 overflow-y-auto whitespace-pre-line leading-relaxed font-persian text-right"
+                        dir="rtl"
+                      >
+                        {activeResult.fullPersianText}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Done Button */}
@@ -1212,6 +1247,7 @@ Created with Quran Video Studio • Powered by Quran.com API
           filename={activeResult.filename}
           title={activeResult.youtubeTitle}
           text={`${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) - Recited by ${reciterName}`}
+          surahId={chapter?.id}
           surahName={chapter?.name_simple}
           ayahRange={activeResult.rangeStr}
           reciterName={reciterName}

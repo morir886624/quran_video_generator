@@ -9,6 +9,10 @@ import {
   deleteSurahAudioCache,
 } from '@/lib/audio-cache';
 import {
+  loadFavoriteReciterIds,
+  toggleFavoriteReciterId,
+} from '@/lib/user-engagement';
+import {
   Mic2,
   X,
   Check,
@@ -18,7 +22,7 @@ import {
   Download,
   Loader2,
   CheckCircle2,
-  Trash2,
+  Heart,
 } from 'lucide-react';
 
 interface ReciterModalProps {
@@ -39,6 +43,10 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
   const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
   const [playingReciterId, setPlayingReciterId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<
+    'all' | 'favorites' | 'haram' | 'murattal' | 'mujawwad' | 'offline'
+  >('all');
+  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => loadFavoriteReciterIds());
 
   // Download & offline caching states
   const [downloadingReciterId, setDownloadingReciterId] = useState<number | null>(null);
@@ -93,10 +101,29 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       checkCacheStatus();
+      setFavoriteIds(loadFavoriteReciterIds());
     }
   }, [isOpen, checkCacheStatus]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopPreviewAudio();
+        setSearchQuery('');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose, stopPreviewAudio]);
+
   if (!isOpen) return null;
+
+  const handleToggleFavorite = (reciterId: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setFavoriteIds(toggleFavoriteReciterId(reciterId));
+  };
 
   const handlePreview = (reciter: Reciter, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -196,6 +223,21 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
   };
 
   const filteredReciters = POPULAR_RECITERS.filter((reciter) => {
+    if (activeFilter === 'favorites' && !favoriteIds.includes(reciter.id)) return false;
+    if (
+      activeFilter === 'haram' &&
+      !(reciter.description || '').toLowerCase().includes('haram')
+    ) {
+      return false;
+    }
+    if (activeFilter === 'murattal' && (reciter.style || '').toLowerCase() !== 'murattal') {
+      return false;
+    }
+    if (activeFilter === 'mujawwad' && (reciter.style || '').toLowerCase() !== 'mujawwad') {
+      return false;
+    }
+    if (activeFilter === 'offline' && !cachedMap[reciter.id]) return false;
+
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
     return (
@@ -203,11 +245,22 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
       (reciter.description && reciter.description.toLowerCase().includes(q)) ||
       (reciter.style && reciter.style.toLowerCase().includes(q))
     );
+  }).sort((a, b) => {
+    // Float favorites to the top
+    const aFav = favoriteIds.includes(a.id) ? 1 : 0;
+    const bFav = favoriteIds.includes(b.id) ? 1 : 0;
+    return bFav - aFav;
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh] transition-colors">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={handleClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh] transition-colors"
+      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -241,8 +294,8 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
           </button>
         </div>
 
-        {/* Search Bar */}
-        <div className="p-3 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/40">
+        {/* Search Bar & Filter Chips */}
+        <div className="p-3 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/40 space-y-2">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -255,11 +308,37 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                { id: 'all', label: `All (${POPULAR_RECITERS.length})` },
+                { id: 'favorites', label: `Favorites (${favoriteIds.length})` },
+                { id: 'haram', label: 'Imams of Haram' },
+                { id: 'murattal', label: 'Murattal' },
+                { id: 'mujawwad', label: 'Mujawwad' },
+                { id: 'offline', label: 'Offline Ready' },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setActiveFilter(chip.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all cursor-pointer ${
+                  activeFilter === chip.id
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                    : 'bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/40'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -383,7 +462,29 @@ export const ReciterModal: React.FC<ReciterModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {/* Favorite Pin Button */}
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleFavorite(reciter.id, e)}
+                      className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                        favoriteIds.includes(reciter.id)
+                          ? 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                          : 'bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-400 hover:text-rose-500 border-slate-200 dark:border-slate-700'
+                      }`}
+                      title={
+                        favoriteIds.includes(reciter.id)
+                          ? 'Remove from favorite Qaris'
+                          : 'Pin to favorite Qaris'
+                      }
+                    >
+                      <Heart
+                        className={`w-3.5 h-3.5 ${
+                          favoriteIds.includes(reciter.id) ? 'fill-current' : ''
+                        }`}
+                      />
+                    </button>
+
                     {/* Download / Cache Button */}
                     {currentChapter && (
                       <button

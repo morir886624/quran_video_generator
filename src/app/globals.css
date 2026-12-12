@@ -80,17 +80,97 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(226, 232, 240, 0.6);
-}
-.dark ::-webkit-scrollbar-track {
-  background: rgba(11, 19, 41, 0.5);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 185, 129, 0.4);
-  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 185, 129, 0.65);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(16, 185, 129, 0.7);
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(16, 185, 129, 0.4) transparent;
+}
+
+/* Polished Native-Feel Range Sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+  height: 6px;
+}
+.dark input[type="range"] {
+  background-color: rgba(51, 65, 85, 0.75);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #059669;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+.dark input[type="range"]::-webkit-slider-thumb {
+  background: #34D399;
+  border-color: #0B1329;
+  box-shadow: 0 1px 6px rgba(16, 185, 129, 0.45);
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #059669;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.dark input[type="range"]::-moz-range-thumb {
+  background: #34D399;
+  border-color: #0B1329;
+}
+
+/* Subtle verse jump highlight animation */
+@keyframes verse-focus-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.12);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+.verse-jump-highlight {
+  animation: verse-focus-flash 1.5s ease-out 1;
+}
+
+/* Accessible keyboard focus ring */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid rgba(16, 185, 129, 0.65);
+  outline-offset: 2px;
 }
 
 /* Safe Area Inset Support for Mobile Devices (iPhone notch & Android nav bar) */

@@ -11,8 +11,11 @@ import {
 import {
   BookmarkedAyah,
   LastReadPosition,
+  MOOD_COLLECTIONS,
+  JUZ_START_INDEX,
   getContextualSpiritualPrompt,
 } from '@/lib/user-engagement';
+import { searchQuranVerses, QuranSearchHit } from '@/lib/quran-api';
 import {
   Search,
   X,
@@ -22,6 +25,10 @@ import {
   ArrowRight,
   Clock,
   Trash2,
+  Heart,
+  Loader2,
+  Video,
+  Compass,
 } from 'lucide-react';
 
 interface SurahDrawerProps {
@@ -30,12 +37,18 @@ interface SurahDrawerProps {
   chapters: Chapter[];
   currentChapterId: number;
   onSelectChapter: (chapterId: number, startAyah?: number, endAyah?: number) => void;
+  onCreateReelFromPassage?: (
+    chapterId: number,
+    startAyah: number,
+    endAyah: number,
+    templateId?: string
+  ) => void;
   bookmarks?: BookmarkedAyah[];
   onRemoveBookmark?: (verseKey: string) => void;
   lastRead?: LastReadPosition | null;
 }
 
-type FilterTab = 'all' | 'bookmarks' | 'juz-amma' | 'makkah' | 'madinah';
+type FilterTab = 'all' | 'moods' | 'bookmarks' | 'juz' | 'juz-amma' | 'makkah' | 'madinah';
 
 const FAMOUS_ALIASES: Array<{
   keywords: string[];
@@ -109,6 +122,7 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
   chapters,
   currentChapterId,
   onSelectChapter,
+  onCreateReelFromPassage,
   bookmarks = [],
   onRemoveBookmark,
   lastRead,
@@ -116,6 +130,17 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
   const [dateKey, setDateKey] = useState<string | null>(null);
+  const [verseHits, setVerseHits] = useState<QuranSearchHit[]>([]);
+  const [isSearchingVerses, setIsSearchingVerses] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     const syncDateKey = () => {
@@ -124,6 +149,40 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
     };
     syncDateKey();
   }, [isOpen]);
+
+  const shouldSearchVerses = useMemo(() => {
+    const q = search.trim();
+    const isDirectRef = /^\d{1,3}\s*[:.]\s*\d{1,3}/.test(q);
+    return isOpen && q.length >= 3 && !isDirectRef && !/^\d+$/.test(q);
+  }, [search, isOpen]);
+
+  // Debounced full-text Quran verse search via Quran.com API
+  useEffect(() => {
+    if (!shouldSearchVerses) return;
+    const q = search.trim();
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setIsSearchingVerses(true);
+      searchQuranVerses(q, controller.signal)
+        .then((hits) => {
+          if (!controller.signal.aborted) {
+            setVerseHits(hits);
+            setIsSearchingVerses(false);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setVerseHits([]);
+            setIsSearchingVerses(false);
+          }
+        });
+    }, 360);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, shouldSearchVerses]);
 
   const dailySuggestions = useMemo(() => {
     if (!dateKey) return [];
@@ -213,7 +272,7 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
                 Discover Surahs &amp; Passages
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Search by name, topic, or verse (e.g. 2:255, 18:1-10)
+                Search any Surah, Ayah (2:255), mood, or English/Arabic phrase
               </p>
             </div>
           </div>
@@ -231,11 +290,14 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Try '2:255', 'Ayat Al-Kursi', 'Kahf', 'Mulk', '36'..."
+              placeholder="Try '2:255', 'with hardship', 'Ayat Al-Kursi', 'Mulk'..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                if (activeFilter === 'bookmarks' && e.target.value.trim()) {
+                if (
+                  (activeFilter === 'bookmarks' || activeFilter === 'moods' || activeFilter === 'juz') &&
+                  e.target.value.trim()
+                ) {
                   setActiveFilter('all');
                 }
               }}
@@ -256,12 +318,14 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
             {(
               [
                 { id: 'all', label: 'All (114)' },
+                { id: 'moods', label: 'By Mood', isMood: true },
                 {
                   id: 'bookmarks',
                   label: `Saved (${bookmarks.length})`,
                   isBookmark: true,
                 },
-                { id: 'juz-amma', label: "Juz 'Amma (Short)" },
+                { id: 'juz', label: '30 Juz', isJuz: true },
+                { id: 'juz-amma', label: "Juz 'Amma" },
                 { id: 'makkah', label: 'Meccan' },
                 { id: 'madinah', label: 'Medinan' },
               ] as const
@@ -278,8 +342,14 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
                       : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700/70 hover:border-emerald-500/40'
                   }`}
                 >
+                  {'isMood' in tab && tab.isMood && (
+                    <Heart className="w-3 h-3 fill-current" />
+                  )}
                   {'isBookmark' in tab && tab.isBookmark && (
                     <Bookmark className="w-3 h-3 fill-current" />
+                  )}
+                  {'isJuz' in tab && tab.isJuz && (
+                    <Compass className="w-3 h-3" />
                   )}
                   <span>{tab.label}</span>
                 </button>
@@ -427,8 +497,149 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
             </button>
           ))}
 
-          {/* Saved Bookmarks Tab Content */}
-          {activeFilter === 'bookmarks' ? (
+          {/* Live Full-Text Verse Search Hits (from Quran.com API) */}
+          {shouldSearchVerses && (isSearchingVerses || verseHits.length > 0) && (
+            <div className="mb-3 space-y-1.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3" />
+                  <span>Matching Verses in Quran</span>
+                </span>
+                {isSearchingVerses && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                )}
+              </div>
+              {verseHits.slice(0, 5).map((hit) => {
+                const chap = chapters.find((c) => c.id === hit.surahId);
+                return (
+                  <button
+                    key={hit.verseKey}
+                    type="button"
+                    onClick={() => {
+                      const safeEnd = resolveSafeEndAyah(
+                        hit.surahId,
+                        hit.ayahNumber,
+                        hit.ayahNumber
+                      );
+                      onSelectChapter(hit.surahId, hit.ayahNumber, safeEnd);
+                      onClose();
+                    }}
+                    className="w-full p-3 rounded-2xl bg-emerald-50/60 hover:bg-emerald-50 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 border border-emerald-500/25 text-left transition-all cursor-pointer space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                        {chap?.name_simple || `Surah #${hit.surahId}`} • {hit.verseKey}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    </div>
+                    {hit.arabicText && (
+                      <div
+                        dir="rtl"
+                        className="font-quran text-base text-slate-900 dark:text-amber-100 line-clamp-1"
+                      >
+                        {hit.arabicText}
+                      </div>
+                    )}
+                    {hit.translationText && (
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug">
+                        {hit.translationText}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Mood / Life-Moment Curated Collections Tab */}
+          {activeFilter === 'moods' ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 px-1">
+                What does your heart need today? Tap to read or launch straight into a matching Reel.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {MOOD_COLLECTIONS.map((mood) => (
+                  <div
+                    key={mood.id}
+                    onClick={() => {
+                      onSelectChapter(mood.surahId, mood.startAyah, mood.endAyah);
+                      onClose();
+                    }}
+                    className="p-3.5 rounded-2xl bg-slate-50 hover:bg-emerald-50/60 dark:bg-slate-900/80 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 cursor-pointer transition-all flex flex-col justify-between gap-2"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <span>{mood.emoji}</span>
+                          <span>{mood.label}</span>
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                          {mood.surahName}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                        {mood.tagline}
+                      </p>
+                    </div>
+                    {onCreateReelFromPassage && (
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-800">
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          Tap card to open
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCreateReelFromPassage(
+                              mood.surahId,
+                              mood.startAyah,
+                              mood.endAyah,
+                              mood.suggestedTemplateId
+                            );
+                            onClose();
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
+                        >
+                          <Video className="w-3 h-3" />
+                          <span>Make Reel</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : activeFilter === 'juz' ? (
+            /* 30 Juz Quick Index */
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {JUZ_START_INDEX.map((j) => (
+                <button
+                  key={j.juz}
+                  type="button"
+                  onClick={() => {
+                    const chap = chapters.find((c) => c.id === j.surahId);
+                    const maxV = chap?.verses_count || j.ayah + 4;
+                    const safeEnd = resolveSafeEndAyah(
+                      j.surahId,
+                      j.ayah,
+                      Math.min(maxV, j.ayah + 4),
+                      maxV
+                    );
+                    onSelectChapter(j.surahId, j.ayah, safeEnd);
+                    onClose();
+                  }}
+                  className="p-3 rounded-2xl bg-slate-50 hover:bg-emerald-50/60 dark:bg-slate-900/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 text-left transition-all active:scale-[0.98] cursor-pointer"
+                >
+                  <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                    Juz {j.juz}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                    {j.label}
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : activeFilter === 'bookmarks' ? (
             bookmarks.length === 0 ? (
               <div className="py-12 px-4 text-center space-y-2">
                 <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
@@ -463,19 +674,41 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
                         Surah {bm.chapterName} • Ayah {bm.verseNumber}
                       </span>
                     </span>
-                    {onRemoveBookmark && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRemoveBookmark(bm.verseKey);
-                        }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
-                        title="Remove bookmark"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {onCreateReelFromPassage && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const safeEnd = resolveSafeEndAyah(
+                              bm.chapterId,
+                              bm.verseNumber,
+                              bm.verseNumber
+                            );
+                            onCreateReelFromPassage(bm.chapterId, bm.verseNumber, safeEnd);
+                            onClose();
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold cursor-pointer"
+                          title="Create Reel from this Ayah"
+                        >
+                          <Video className="w-3 h-3" />
+                          <span>Reel</span>
+                        </button>
+                      )}
+                      {onRemoveBookmark && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemoveBookmark(bm.verseKey);
+                          }}
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+                          title="Remove bookmark"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div
                     dir="rtl"

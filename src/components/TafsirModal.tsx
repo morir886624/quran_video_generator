@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { fetchTafsir, fetchPersianTafsirAyah } from '@/lib/quran-api';
+import { fetchAyahTafsirText } from '@/lib/quran-api';
+import { AVAILABLE_TAFSIRS } from '@/lib/constants';
+import { TafsirEditionId } from '@/types/quran';
 import { BookOpen, X, Copy, Check, Loader2 } from 'lucide-react';
 
 interface TafsirModalProps {
@@ -11,77 +13,60 @@ interface TafsirModalProps {
   verseTextArabic?: string;
 }
 
-type TafsirSource = 'persian-mokhtasar' | 'fr-tafsir-as-saadi' | 'ibn-kathir';
-
 export const TafsirModal: React.FC<TafsirModalProps> = ({
   isOpen,
   onClose,
   verseKey,
   verseTextArabic,
 }) => {
-  const [selectedSource, setSelectedSource] = useState<TafsirSource>('persian-mokhtasar');
+  const [selectedSource, setSelectedSource] = useState<TafsirEditionId>('ibn-kathir');
   const [tafsirData, setTafsirData] = useState<{ text: string; resourceName: string } | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const activeEdition =
+    AVAILABLE_TAFSIRS.find((t) => t.id === selectedSource) || AVAILABLE_TAFSIRS[0];
+
   const currentKey = isOpen && verseKey ? `${verseKey}_${selectedSource}` : null;
   const isLoading = currentKey !== null && loadedKey !== currentKey;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen || !verseKey) return;
 
     const requestKey = `${verseKey}_${selectedSource}`;
     let isMounted = true;
-    const [surahStr, ayahStr] = verseKey.split(':');
-    const surahId = parseInt(surahStr, 10);
-    const ayahNumber = parseInt(ayahStr, 10);
+    const editionMeta =
+      AVAILABLE_TAFSIRS.find((t) => t.id === selectedSource) || AVAILABLE_TAFSIRS[0];
 
-    if (selectedSource === 'ibn-kathir') {
-      fetchTafsir(verseKey, 169)
-        .then((res) => {
-          if (isMounted) {
-            setTafsirData(res);
-            setLoadedKey(requestKey);
-          }
-        })
-        .catch((err) => {
-          if (isMounted) {
-            console.error('Error fetching tafsir:', err);
-            setTafsirData({
-              text: 'Unable to load Tafsir. Please check your network connection.',
-              resourceName: 'Tafsir Ibn Kathir',
-            });
-            setLoadedKey(requestKey);
-          }
-        });
-    } else {
-      const edition = selectedSource;
-      const resourceName =
-        edition === 'persian-mokhtasar'
-          ? 'تفسیر المختصر (Persian Al-Mukhtasar)'
-          : 'تفسیر السعدی (Tafsir As-Saadi - Persian)';
-
-      fetchPersianTafsirAyah(surahId, ayahNumber, edition)
-        .then((text) => {
-          if (isMounted) {
-            setTafsirData({
-              text: text || 'تفسیر برای این آیه یافت نشد.',
-              resourceName,
-            });
-            setLoadedKey(requestKey);
-          }
-        })
-        .catch((err) => {
-          if (isMounted) {
-            console.error('Error fetching Persian tafsir:', err);
-            setTafsirData({
-              text: 'خطا در بارگذاری تفسیر. لطفا اتصال اینترنت خود را بررسی کنید.',
-              resourceName,
-            });
-            setLoadedKey(requestKey);
-          }
-        });
-    }
+    fetchAyahTafsirText(verseKey, selectedSource)
+      .then((text) => {
+        if (isMounted) {
+          setTafsirData({
+            text: text || `No commentary available for Ayah ${verseKey} in ${editionMeta.name}.`,
+            resourceName: editionMeta.name,
+          });
+          setLoadedKey(requestKey);
+        }
+      })
+      .catch((err) => {
+        if (isMounted) {
+          console.error('Error fetching tafsir:', err);
+          setTafsirData({
+            text: 'Unable to load Tafsir. Please check your network connection.',
+            resourceName: editionMeta.name,
+          });
+          setLoadedKey(requestKey);
+        }
+      });
 
     return () => {
       isMounted = false;
@@ -93,35 +78,45 @@ export const TafsirModal: React.FC<TafsirModalProps> = ({
   const handleCopy = () => {
     if (!tafsirData) return;
     const plainText = tafsirData.text.replace(/<[^>]+>/g, '').trim();
-    navigator.clipboard.writeText(`Tafsir for Ayah ${verseKey}:\n\n${plainText}`);
+    navigator.clipboard.writeText(`${tafsirData.resourceName} — Ayah ${verseKey}:\n\n${plainText}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const isPersian = selectedSource === 'persian-mokhtasar' || selectedSource === 'fr-tafsir-as-saadi';
+  const isRtl = activeEdition.direction === 'rtl';
+  const isPersian =
+    selectedSource === 'persian-mokhtasar' || selectedSource === 'fr-tafsir-as-saadi';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="relative w-full max-w-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden transition-colors">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden transition-colors"
+      >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <div>
-              <h3 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white">
-                {tafsirData?.resourceName || 'Tafsir Commentary'}
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/20 shrink-0">
+              <BookOpen className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+                {tafsirData?.resourceName || activeEdition.name}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Ayah {verseKey} • تفسیر و شرح آیات
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Ayah {verseKey} • {activeEdition.language} Commentary
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {tafsirData && !isLoading && (
               <button
                 onClick={handleCopy}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-transparent"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-transparent cursor-pointer"
                 title="Copy Tafsir"
               >
                 {copied ? (
@@ -135,69 +130,67 @@ export const TafsirModal: React.FC<TafsirModalProps> = ({
 
             <button
               onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              aria-label="Close Tafsir modal"
+              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Tafsir Edition Selector Tabs */}
-        <div className="flex items-center gap-1 p-2 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800/80 overflow-x-auto">
-          <button
-            onClick={() => setSelectedSource('persian-mokhtasar')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              selectedSource === 'persian-mokhtasar'
-                ? 'bg-amber-500 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            🇮🇷 تفسیر المختصر (فارسی)
-          </button>
-          <button
-            onClick={() => setSelectedSource('fr-tafsir-as-saadi')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              selectedSource === 'fr-tafsir-as-saadi'
-                ? 'bg-amber-500 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            🇮🇷 تفسیر السعدی (فارسی)
-          </button>
-          <button
-            onClick={() => setSelectedSource('ibn-kathir')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              selectedSource === 'ibn-kathir'
-                ? 'bg-emerald-500 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            🇬🇧 Ibn Kathir (English)
-          </button>
+        {/* All 5 Tafsir Edition Selector Tabs */}
+        <div className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800/80 overflow-x-auto no-scrollbar">
+          {AVAILABLE_TAFSIRS.map((ed) => {
+            const isActive = selectedSource === ed.id;
+            return (
+              <button
+                key={ed.id}
+                type="button"
+                onClick={() => setSelectedSource(ed.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap border cursor-pointer ${
+                  isActive
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/40'
+                }`}
+              >
+                {ed.language}: {ed.name.split('(')[0].trim()}
+              </button>
+            );
+          })}
         </div>
 
         {/* Verse Arabic pill in header if available */}
         {verseTextArabic && (
-          <div className="px-6 py-3 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800/80 text-right font-quran text-xl text-emerald-950 dark:text-amber-200/90">
+          <div
+            dir="rtl"
+            className="px-6 py-3 bg-emerald-50/40 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800/80 text-right font-quran text-xl sm:text-2xl text-emerald-950 dark:text-amber-200/95 leading-loose"
+          >
             {verseTextArabic}
           </div>
         )}
 
         {/* Content Area */}
-        <div className="p-6 overflow-y-auto space-y-4">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 custom-scrollbar">
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-3">
+            <div className="flex flex-col items-center justify-center py-14 gap-3">
               <Loader2 className="w-8 h-8 animate-spin text-emerald-600 dark:text-emerald-400" />
-              <span className="text-xs text-slate-500 dark:text-slate-400">Loading Tafsir commentary...</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Loading {activeEdition.name}...
+              </span>
             </div>
           ) : (
-            <div
-              className={`prose dark:prose-invert prose-emerald max-w-none text-sm text-slate-700 dark:text-slate-300 leading-relaxed ${
-                isPersian ? 'font-persian text-right text-base' : 'font-sans'
+            <p
+              className={`max-w-none text-slate-700 dark:text-slate-200 leading-loose whitespace-pre-line select-text ${
+                isRtl
+                  ? isPersian
+                    ? 'font-persian text-right text-[15px] sm:text-base'
+                    : 'font-quran text-right text-xl'
+                  : 'font-sans text-left text-sm sm:text-[15px]'
               }`}
-              dir={isPersian ? 'rtl' : 'ltr'}
-              dangerouslySetInnerHTML={{ __html: tafsirData?.text || '' }}
-            />
+              dir={isRtl ? 'rtl' : 'ltr'}
+            >
+              {tafsirData?.text || ''}
+            </p>
           )}
         </div>
       </div>

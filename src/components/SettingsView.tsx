@@ -30,6 +30,7 @@ import {
   Type,
   Layers,
   Bookmark,
+  Target,
 } from 'lucide-react';
 import {
   getStorageUsageSummary,
@@ -38,11 +39,15 @@ import {
 } from '@/lib/storage-db';
 import { getAudioCacheStats, clearEntireAudioCache } from '@/lib/audio-cache';
 import { UserPreferences, FONT_SIZE_PRESETS } from '@/lib/preferences';
-import { Reciter } from '@/types/quran';
+import { Reciter, ArabicScriptType } from '@/types/quran';
 import {
+  DailyGoalId,
   UserEngagementStats,
   loadAndTouchDailyStreak,
+  updateDailyGoal,
+  getLastSevenDaysActivity,
 } from '@/lib/user-engagement';
+import { useBackButton } from '@/lib/back-button';
 
 interface SettingsViewProps {
   theme: 'dark' | 'light';
@@ -77,14 +82,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   engagementStats,
   bookmarksCount = 0,
 }) => {
-  const [localStats] = useState<UserEngagementStats>(() =>
+  const [localStats, setLocalStats] = useState<UserEngagementStats>(() =>
     loadAndTouchDailyStreak()
   );
-  const stats = engagementStats || localStats;
+  const stats = engagementStats
+    ? { ...localStats, ...engagementStats, dailyGoal: localStats.dailyGoal || engagementStats.dailyGoal }
+    : localStats;
+  const weekDays = getLastSevenDaysActivity(stats.activeDates);
   // Modal visibility states
   const [activeModal, setActiveModal] = useState<
     'rate' | 'help' | 'privacy' | 'terms' | 'contact' | 'storage' | null
   >(null);
+
+  useBackButton(activeModal !== null, () => setActiveModal(null), 25);
+
+  const handleSelectDailyGoal = (goal: DailyGoalId) => {
+    const updated = updateDailyGoal(goal);
+    setLocalStats(updated);
+    showToast({
+      message:
+        goal === 'light'
+          ? 'Daily goal set: 3 Ayahs a day'
+          : goal === 'steady'
+          ? 'Daily goal set: 10 Ayahs a day'
+          : 'Daily goal set: 1 Quran Reel or Card a day',
+      type: 'success',
+    });
+  };
 
   // Rate Us State
   const [ratingStars, setRatingStars] = useState<number>(5);
@@ -180,27 +204,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="w-full max-w-lg mx-auto px-4 sm:px-6 py-4 pb-32 select-none animate-in fade-in duration-200">
+    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 pb-32 select-none animate-in fade-in duration-200">
       {/* Centered Header */}
       <div className="text-center py-2 mb-3">
-        <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+        <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
           Profile &amp; Settings
         </h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          Your daily Quran journey, preferences &amp; offline storage
+        </p>
       </div>
 
       <div className="space-y-6">
         {/* =================================================================== */}
-        {/* 0. YOUR SPIRITUAL & CREATOR JOURNEY + SADAQAH JARIYAH SHARE CARD    */}
+        {/* 0. YOUR SPIRITUAL & CREATOR JOURNEY + 7-DAY ISTIQAMAH TRACKER       */}
         {/* =================================================================== */}
         <section className="space-y-3">
-          <div className="p-4 rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 text-white shadow-lg shadow-emerald-900/20 space-y-3.5">
+          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 text-white shadow-lg shadow-emerald-900/20 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-xs flex items-center justify-center">
                   <Flame className="w-5 h-5 text-amber-300 fill-amber-300" />
                 </div>
                 <div>
-                  <div className="text-sm font-extrabold">
+                  <div className="text-sm sm:text-base font-extrabold">
                     {stats?.currentStreak || 1}-Day Quran Streak
                   </div>
                   <div className="text-[11px] text-emerald-100">
@@ -209,27 +236,97 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
               <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/15 text-amber-200">
-                Keep Going
+                Istiqamah
               </span>
             </div>
 
+            {/* 7-Day Visual Consistency Dots */}
+            <div className="p-2.5 rounded-2xl bg-black/20 backdrop-blur-xs">
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {weekDays.map((d) => (
+                  <div key={d.dateKey} className="flex flex-col items-center gap-1">
+                    <span
+                      className={`text-[10px] font-bold ${
+                        d.isToday ? 'text-amber-200' : 'text-emerald-100/80'
+                      }`}
+                    >
+                      {d.dayShort}
+                    </span>
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center border transition-all ${
+                        d.isActive
+                          ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm'
+                          : 'bg-white/10 text-white/30 border-white/15'
+                      } ${d.isToday ? 'ring-2 ring-white/60' : ''}`}
+                    >
+                      {d.isActive ? (
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      ) : (
+                        <span className="w-1.5 h-1.5 rounded-full bg-white/25" />
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 rounded-2xl bg-black/20 backdrop-blur-xs">
-                <div className="text-sm font-extrabold">{stats?.ayahsListened || 0}</div>
+              <div className="p-2.5 rounded-2xl bg-black/20 backdrop-blur-xs">
+                <div className="text-sm sm:text-base font-extrabold">{stats?.ayahsListened || 0}</div>
                 <div className="text-[10px] text-emerald-100">Ayahs Recited</div>
               </div>
-              <div className="p-2 rounded-2xl bg-black/20 backdrop-blur-xs">
-                <div className="text-sm font-extrabold">
+              <div className="p-2.5 rounded-2xl bg-black/20 backdrop-blur-xs">
+                <div className="text-sm sm:text-base font-extrabold">
                   {(stats?.videosExported || 0) + (stats?.cardsSaved || 0)}
                 </div>
                 <div className="text-[10px] text-emerald-100">Reels &amp; Cards</div>
               </div>
-              <div className="p-2 rounded-2xl bg-black/20 backdrop-blur-xs">
-                <div className="text-sm font-extrabold flex items-center justify-center gap-1">
+              <div className="p-2.5 rounded-2xl bg-black/20 backdrop-blur-xs">
+                <div className="text-sm sm:text-base font-extrabold flex items-center justify-center gap-1">
                   <Bookmark className="w-3 h-3 text-amber-300 fill-amber-300" />
                   <span>{bookmarksCount}</span>
                 </div>
                 <div className="text-[10px] text-emerald-100">Saved Ayahs</div>
+              </div>
+            </div>
+
+            {/* Gentle Daily Micro-Goal Picker */}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-100">
+                <Target className="w-3.5 h-3.5 text-amber-300" />
+                <span>Daily Micro-Goal</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'light', title: 'Gentle', sub: '3 Ayahs / day' },
+                    { id: 'steady', title: 'Steady', sub: '10 Ayahs / day' },
+                    { id: 'creator', title: 'Creator', sub: '1 Reel / day' },
+                  ] as const
+                ).map((g) => {
+                  const isActive = (stats.dailyGoal || 'steady') === g.id;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => handleSelectDailyGoal(g.id)}
+                      className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-white text-emerald-950 border-white shadow-sm'
+                          : 'bg-black/20 hover:bg-black/30 text-white border-white/15'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">{g.title}</div>
+                      <div
+                        className={`text-[10px] ${
+                          isActive ? 'text-emerald-700 font-semibold' : 'text-emerald-100/80'
+                        }`}
+                      >
+                        {g.sub}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -245,109 +342,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </section>
         {/* =================================================================== */}
-        {/* 1. GENERAL SECTION (MATCHING SCREENSHOT)                            */}
+        {/* 1. STUDIO & READING SECTION (PRIMARY SETTINGS FIRST!)               */}
         {/* =================================================================== */}
         <section>
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white px-2 mb-2">
-            General
-          </h2>
-          <div className="bg-[#f4f4f6] dark:bg-[#1c1c1e] rounded-2xl overflow-hidden border border-slate-200/40 dark:border-slate-800/40 shadow-xs transition-colors">
-            {/* Item 1: Rate Us */}
-            <button
-              onClick={() => setActiveModal('rate')}
-              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-200/40 dark:hover:bg-white/5 active:bg-slate-200/60 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5">
-                <Star className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
-                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
-                  Rate us
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
-            </button>
-
-            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
-
-            {/* Item 2: Help Center */}
-            <button
-              onClick={() => setActiveModal('help')}
-              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-200/40 dark:hover:bg-white/5 active:bg-slate-200/60 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5">
-                <HelpCircle className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
-                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
-                  Help Center
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
-        </section>
-
-        {/* =================================================================== */}
-        {/* 2. PREFERENCES SECTION (MATCHING SCREENSHOT)                        */}
-        {/* =================================================================== */}
-        <section>
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white px-2 mb-2">
-            Preferences
-          </h2>
-          <div className="bg-[#f4f4f6] dark:bg-[#1c1c1e] rounded-2xl overflow-hidden border border-slate-200/40 dark:border-slate-800/40 shadow-xs transition-colors">
-            {/* Item 1: Privacy Policy */}
-            <button
-              onClick={() => setActiveModal('privacy')}
-              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-200/40 dark:hover:bg-white/5 active:bg-slate-200/60 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5">
-                <Shield className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
-                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
-                  Privacy Policy
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
-            </button>
-
-            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
-
-            {/* Item 2: Terms of Use */}
-            <button
-              onClick={() => setActiveModal('terms')}
-              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-200/40 dark:hover:bg-white/5 active:bg-slate-200/60 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5">
-                <FileText className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
-                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
-                  Terms of Use
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
-            </button>
-
-            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
-
-            {/* Item 3: Contact Us */}
-            <button
-              onClick={() => setActiveModal('contact')}
-              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-200/40 dark:hover:bg-white/5 active:bg-slate-200/60 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5">
-                <Mail className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
-                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
-                  Contact Us
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
-        </section>
-
-        {/* =================================================================== */}
-        {/* 3. STUDIO & AUDIO SECTION                                           */}
-        {/* =================================================================== */}
-        <section>
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white px-2 mb-2">
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-2 mb-2">
             Studio &amp; Reading
           </h2>
-          <div className="bg-[#f4f4f6] dark:bg-[#1c1c1e] rounded-2xl overflow-hidden border border-slate-200/40 dark:border-slate-800/40 shadow-xs transition-colors">
+          <div className="bg-white dark:bg-[#111B33] rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors">
             {/* Theme Toggle */}
             <div className="flex items-center justify-between px-4 py-3.5">
               <div className="flex items-center gap-3.5">
@@ -513,6 +514,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
 
+            {/* Quran Script Preference */}
+            <div className="px-4 py-3.5 space-y-2.5">
+              <div className="flex items-center gap-3.5">
+                <BookOpen className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
+                <div>
+                  <span className="text-[15px] font-medium text-slate-900 dark:text-white block">
+                    Quran Reading Script
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    Choose your preferred Mushaf calligraphy style
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 pl-8">
+                {(
+                  [
+                    { id: 'text_uthmani_tajweed', label: 'Tajweed (تجويد)' },
+                    { id: 'text_uthmani', label: 'Uthmani (عثماني)' },
+                    { id: 'text_indopak', label: 'IndoPak' },
+                  ] as Array<{ id: ArabicScriptType; label: string }>
+                ).map((s) => {
+                  const active = (preferences.arabicScriptType || 'text_uthmani_tajweed') === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ arabicScriptType: s.id })}
+                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
             {/* Storage Management */}
             <button
               onClick={() => setActiveModal('storage')}
@@ -538,7 +581,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {/* Starter Walkthrough */}
                 <button
                   onClick={onReplayOnboarding}
-                  className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-200/40 dark:hover:bg-white/5 active:bg-slate-200/60 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
+                  className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-white/5 active:bg-slate-100 dark:active:bg-white/10 transition-colors text-left group cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5">
                     <Sparkles className="w-5 h-5 text-slate-700 dark:text-slate-300 stroke-[1.75]" />
@@ -554,6 +597,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
 
         {/* =================================================================== */}
+        {/* 2. SUPPORT & COMMUNITY SECTION                                      */}
+        {/* =================================================================== */}
+        <section>
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-2 mb-2">
+            Support &amp; Trust
+          </h2>
+          <div className="bg-white dark:bg-[#111B33] rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors">
+            <button
+              onClick={() => setActiveModal('rate')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5">
+                <Star className="w-5 h-5 text-amber-500 stroke-[1.75]" />
+                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
+                  Rate Us
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
+            </button>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            <button
+              onClick={() => setActiveModal('help')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5">
+                <HelpCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400 stroke-[1.75]" />
+                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
+                  Help Center &amp; Guides
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
+            </button>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            <button
+              onClick={() => setActiveModal('privacy')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5">
+                <Shield className="w-5 h-5 text-slate-600 dark:text-slate-300 stroke-[1.75]" />
+                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
+                  Privacy Policy
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
+            </button>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            <button
+              onClick={() => setActiveModal('terms')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5">
+                <FileText className="w-5 h-5 text-slate-600 dark:text-slate-300 stroke-[1.75]" />
+                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
+                  Terms of Use
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
+            </button>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            <button
+              onClick={() => setActiveModal('contact')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5">
+                <Mail className="w-5 h-5 text-slate-600 dark:text-slate-300 stroke-[1.75]" />
+                <span className="text-[15px] font-medium text-slate-900 dark:text-white">
+                  Contact Us
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
+            </button>
+          </div>
+        </section>
+
+        {/* =================================================================== */}
         {/* FOOTER ATTRIBUTION (POWERED BY QURAN.COM API)                       */}
         {/* =================================================================== */}
         <div className="pt-2 text-center space-y-1.5">
@@ -562,7 +688,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span>Powered by Quran.com API</span>
           </div>
           <p className="text-[11px] text-slate-400 dark:text-slate-500">
-            Quran Video Studio • Version 1.0.1
+            Quran Video Studio • Version 1.0.6
           </p>
         </div>
       </div>

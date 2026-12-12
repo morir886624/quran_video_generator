@@ -120,6 +120,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   const [themeCategory, setThemeCategory] = useState<BackgroundPresetCategory>(() =>
     getCategoryForPreset(config.backgroundPreset)
   );
+  const [backdropMood, setBackdropMood] = useState<'all' | 'night' | 'nature' | 'warm' | 'minimal'>('all');
 
   // Keep category tab in sync if preset changes from outside (e.g. loading a saved project)
   React.useEffect(() => {
@@ -979,7 +980,34 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
     },
   ];
 
-  const filteredThemes = THEMES.filter((t) => t.category === themeCategory);
+  const filteredThemes = THEMES.filter((t) => {
+    if (t.category !== themeCategory) return false;
+    if (backdropMood === 'all') return true;
+    const text = `${t.id} ${t.title} ${t.subtitle} ${t.particleType}`.toLowerCase();
+    if (backdropMood === 'night') {
+      return (
+        t.particleType === 'stars' ||
+        /night|moon|star|cosmic|nebula|aurora|eclipse|twilight|abyss|void/.test(text)
+      );
+    }
+    if (backdropMood === 'nature') {
+      return (
+        t.particleType === 'rain' ||
+        /sea|ocean|water|forest|woods|bamboo|fjord|valley|oasis|garden|rain|alpine|sakura|lotus|stream|olive|mountain/.test(
+          text
+        )
+      );
+    }
+    if (backdropMood === 'warm') {
+      return (
+        t.particleType === 'dust' ||
+        /gold|dawn|desert|sand|terracotta|canyon|gorge|parchment|autumn|ruby|crimson|earth|village|gate/.test(
+          text
+        )
+      );
+    }
+    return t.particleType === 'minimal' || t.particleType === 'geometric' || /oled|paper|emerald|sapphire|arch/.test(text);
+  });
 
   return (
     <div className="w-full max-w-6xl mx-auto px-2 sm:px-4 py-2 sm:py-3 transition-colors pb-18 lg:pb-6">
@@ -1031,11 +1059,12 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               <button
                 type="button"
                 onClick={onInspirePassage}
-                className="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-600 dark:text-amber-400 active:scale-95 transition-all shrink-0 cursor-pointer"
+                className="flex items-center gap-1 px-2 sm:px-2.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-bold active:scale-95 transition-all shrink-0 cursor-pointer"
                 title="Inspire Me: Load a curated viral Quran passage"
                 aria-label="Inspire Me with a curated Quran passage"
               >
                 <Shuffle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Inspire</span>
               </button>
             )}
 
@@ -1363,7 +1392,10 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#08101E] border border-slate-200/80 dark:border-slate-800/80">
               <button
                 type="button"
-                onClick={() => setThemeCategory('simple')}
+                onClick={() => {
+                  setThemeCategory('simple');
+                  setBackdropMood('all');
+                }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   themeCategory === 'simple'
                     ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs border border-slate-200/70 dark:border-slate-700'
@@ -1371,12 +1403,15 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 }`}
               >
                 <Palette className="w-3.5 h-3.5 shrink-0" />
-                <span>Simple</span>
+                <span>Gradients</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setThemeCategory('pictures')}
+                onClick={() => {
+                  setThemeCategory('pictures');
+                  setBackdropMood('all');
+                }}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   themeCategory === 'pictures'
                     ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs border border-slate-200/70 dark:border-slate-700'
@@ -1384,8 +1419,34 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Pictures</span>
+                <span>Scenic Pictures</span>
               </button>
+            </div>
+
+            {/* Quick Backdrop Mood Filter Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'night', label: '✨ Night & Sky' },
+                  { id: 'nature', label: '🌿 Nature & Water' },
+                  { id: 'warm', label: '🌅 Warm & Gold' },
+                  { id: 'minimal', label: '🕌 Serene' },
+                ] as const
+              ).map((mood) => (
+                <button
+                  key={mood.id}
+                  type="button"
+                  onClick={() => setBackdropMood(mood.id)}
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold whitespace-nowrap border transition-all cursor-pointer ${
+                    backdropMood === mood.id
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                      : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700/70 hover:border-emerald-500/40'
+                  }`}
+                >
+                  {mood.label}
+                </button>
+              ))}
             </div>
 
             {/* Custom Media active banner -> Replaced with "Your Background" section */}
@@ -1706,11 +1767,11 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 </div>
               </div>
 
-              {/* Order 1: First Subtitle under Arabic */}
+              {/* Primary Subtitle under Arabic */}
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                  <span>1st Order (Directly under Verses)</span>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Top</span>
+                  <span>Primary Subtitle (Under Arabic)</span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Main</span>
                 </label>
                 <select
                   value={
@@ -1745,16 +1806,16 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 >
                   <option value="translation-main">Primary Translation ({selectedTranslationName})</option>
                   <option value="persian-mokhtasar">Persian (Tafsir-e-Mokhtasar)</option>
-                  <option value="fr-tafsir-as-saadi">French (Tafsir As-Sa&apos;di)</option>
-                  <option value="none">None (Hidden)</option>
+                  <option value="fr-tafsir-as-saadi">Persian (Tafsir As-Sa&apos;di)</option>
+                  <option value="none">None (Arabic Only)</option>
                 </select>
               </div>
 
-              {/* Order 2: Second Subtitle under First */}
+              {/* Optional Secondary Subtitle */}
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                  <span>2nd Order (Below 1st Translation)</span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">Bottom</span>
+                  <span>Optional 2nd Subtitle / Tafsir</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">Extra</span>
                 </label>
                 <select
                   value={
@@ -1791,76 +1852,80 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 >
                   <option value="none">None (Single Subtitle)</option>
                   <option value="persian-mokhtasar">Persian (Tafsir-e-Mokhtasar)</option>
-                  <option value="fr-tafsir-as-saadi">French (Tafsir As-Sa&apos;di)</option>
+                  <option value="fr-tafsir-as-saadi">Persian (Tafsir As-Sa&apos;di)</option>
                   <option value="translation-main">Primary Translation ({selectedTranslationName})</option>
                 </select>
               </div>
 
-              {/* Text Card Background Style selector */}
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  Text Card Background
+              {/* 1-Tap Text Card Style Chips */}
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
+                  Verse Card Frame
                 </span>
-                <select
-                  value={config.cardBackgroundPreset || 'glass'}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    onChangeConfig({ 
-                      cardBackgroundPreset: v,
-                      overlayOpacity: 0.48
-                    });
-                  }}
-                  className="text-[11px] font-semibold rounded-lg bg-white dark:bg-[#0B1325] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                >
-                  <optgroup label="Basic Transparency">
-                    <option value="none">None (Transparent)</option>
-                    <option value="light-glass">Light Glass</option>
-                    <option value="glass">Glass Card (Default)</option>
-                    <option value="heavy-glass">Heavy Glass</option>
-                    <option value="solid">Dark Card</option>
-                    <option value="pitch-black">Pitch Black</option>
-                  </optgroup>
-                  <optgroup label="Simple Themes">
-                    {THEMES.filter((t) => t.category === 'simple').map((th) => (
-                      <option key={`card-${th.id}`} value={th.id}>
-                        {th.title} ({th.subtitle})
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Picture Themes">
-                    {THEMES.filter((t) => t.category === 'pictures').map((th) => (
-                      <option key={`card-${th.id}`} value={th.id}>
-                        {th.title} ({th.subtitle})
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {[
+                    { id: 'none', label: 'Transparent' },
+                    { id: 'light-glass', label: 'Light Glass' },
+                    { id: 'glass', label: 'Glass' },
+                    { id: 'heavy-glass', label: 'Heavy Frost' },
+                    { id: 'solid', label: 'Dark Card' },
+                    { id: 'pitch-black', label: 'Pitch Black' },
+                  ].map((cardOpt) => {
+                    const isActive = (config.cardBackgroundPreset || 'glass') === cardOpt.id;
+                    return (
+                      <button
+                        key={cardOpt.id}
+                        type="button"
+                        onClick={() =>
+                          onChangeConfig({
+                            cardBackgroundPreset: cardOpt.id,
+                            overlayOpacity: 0.48,
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                            : 'bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/40'
+                        }`}
+                      >
+                        {cardOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Video Background Effect selector */}
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  Video Background Effect
+              {/* 1-Tap Visual Mood Filter Pills */}
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
+                  Color Grading Filter
                 </span>
-                <select
-                  value={config.videoFilter || 'none'}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    onChangeConfig({ 
-                      videoFilter: v,
-                    });
-                  }}
-                  className="text-[11px] font-semibold rounded-lg bg-white dark:bg-[#0B1325] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                >
-                  <option value="none">None (Original)</option>
-                  <option value="grayscale(100%)">Grayscale</option>
-                  <option value="sepia(80%)">Sepia (Vintage)</option>
-                  <option value="sepia(30%) saturate(140%) hue-rotate(-10deg)">Warm</option>
-                  <option value="saturate(120%) hue-rotate(180deg)">Cool</option>
-                  <option value="brightness(80%) sepia(30%) hue-rotate(180deg) saturate(200%)">Blue (Twilight)</option>
-                  <option value="contrast(120%) saturate(110%) brightness(90%)">Cinematic</option>
-                  <option value="contrast(150%)">High Contrast</option>
-                </select>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {[
+                    { val: 'none', label: 'Original' },
+                    { val: 'contrast(120%) saturate(110%) brightness(90%)', label: 'Cinematic' },
+                    { val: 'sepia(30%) saturate(140%) hue-rotate(-10deg)', label: 'Warm' },
+                    { val: 'brightness(80%) sepia(30%) hue-rotate(180deg) saturate(200%)', label: 'Twilight' },
+                    { val: 'sepia(80%)', label: 'Vintage' },
+                    { val: 'grayscale(100%)', label: 'B&W' },
+                  ].map((flt) => {
+                    const isActive = (config.videoFilter || 'none') === flt.val;
+                    return (
+                      <button
+                        key={flt.label}
+                        type="button"
+                        onClick={() => onChangeConfig({ videoFilter: flt.val })}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                            : 'bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/40'
+                        }`}
+                      >
+                        {flt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

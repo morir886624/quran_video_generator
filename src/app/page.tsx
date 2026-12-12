@@ -98,7 +98,12 @@ export default function Home() {
   const [bookmarks, setBookmarks] = useState<BookmarkedAyah[]>([]);
   const [lastRead, setLastRead] = useState<LastReadPosition | null>(null);
   const [engagementStats, setEngagementStats] = useState<UserEngagementStats | undefined>(undefined);
+  const [jumpTarget, setJumpTarget] = useState<{ verseKey: string; nonce: number } | null>(null);
   const inspireCursorRef = useRef<number>(0);
+  const selectedVerseKeysRef = useRef<Set<string>>(selectedVerseKeys);
+  useEffect(() => {
+    selectedVerseKeysRef.current = selectedVerseKeys;
+  }, [selectedVerseKeys]);
 
   // Native exit confirmation toast state
   const [showExitToast, setShowExitToast] = useState<boolean>(false);
@@ -173,9 +178,17 @@ export default function Home() {
       document.documentElement.setAttribute('data-theme', activeTheme);
       setTheme(activeTheme);
 
-      // Check if user has completed first-start onboarding
+      // Check if visitor arrived via a shared verse deep link (?surah=2&ayah=255&tab=reader)
+      const params = new URLSearchParams(window.location.search);
+      const hasDeepLinkSurah = Boolean(params.get('surah'));
+      const deepLinkTab = params.get('tab');
+      if (deepLinkTab === 'reader' || deepLinkTab === 'studio' || deepLinkTab === 'creations') {
+        setActiveTab(deepLinkTab);
+      }
+
+      // Check if user has completed first-start onboarding (don't block deep-link visitors!)
       const onboardingCompleted = localStorage.getItem('quran_onboarding_completed');
-      if (!onboardingCompleted) {
+      if (!onboardingCompleted && !hasDeepLinkSurah) {
         setShowOnboarding(true);
       }
 
@@ -284,21 +297,43 @@ export default function Home() {
         setChapters(data);
         chaptersRef.current = data;
 
-        // Restore saved chapter ID if available, otherwise default to Surah Al-Fatihah (1)
+        // Check URL deep link first (?surah=2&ayah=255&end=255), otherwise restore saved chapter
         let initialChapterId = 1;
+        let initialStart: number | undefined;
+        let initialEnd: number | undefined;
         try {
-          const savedChapId = localStorage.getItem('quran_current_chapter_id');
-          if (savedChapId) {
-            const parsed = parseInt(savedChapId, 10);
-            if (!isNaN(parsed) && parsed >= 1 && parsed <= 114) {
-              initialChapterId = parsed;
+          const sp = new URLSearchParams(window.location.search);
+          const qSurah = parseInt(sp.get('surah') || '', 10);
+          if (!Number.isNaN(qSurah) && qSurah >= 1 && qSurah <= 114) {
+            initialChapterId = qSurah;
+            const qAyah = parseInt(sp.get('ayah') || '', 10);
+            const qEnd = parseInt(sp.get('end') || '', 10);
+            if (!Number.isNaN(qAyah) && qAyah >= 1) {
+              initialStart = qAyah;
+              initialEnd = !Number.isNaN(qEnd) && qEnd >= qAyah ? qEnd : qAyah;
+            }
+          } else {
+            const savedChapId = localStorage.getItem('quran_current_chapter_id');
+            if (savedChapId) {
+              const parsed = parseInt(savedChapId, 10);
+              if (!isNaN(parsed) && parsed >= 1 && parsed <= 114) {
+                initialChapterId = parsed;
+              }
             }
           }
         } catch {}
 
         const targetChapter = data.find((c) => c.id === initialChapterId) || data[0];
         setCurrentChapter(targetChapter);
-        loadChapterData(targetChapter ? targetChapter.id : 1);
+        const resolvedId = targetChapter ? targetChapter.id : 1;
+        if (initialStart && targetChapter) {
+          const clampedStart = Math.min(initialStart, targetChapter.verses_count);
+          const clampedEnd = Math.min(initialEnd || clampedStart, targetChapter.verses_count);
+          loadChapterData(resolvedId, clampedStart, clampedEnd);
+          setJumpTarget({ verseKey: `${resolvedId}:${clampedStart}`, nonce: Date.now() });
+        } else {
+          loadChapterData(resolvedId);
+        }
       })
       .catch((err) => console.error('Failed to load chapters:', err));
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -426,6 +461,42 @@ export default function Home() {
       });
     },
     [currentChapter, verses.length, currentChapterId, showToast]
+  );
+
+  // 1-Tap "Make Reel" from any Passage / Mood / Bookmark / Quick-Start Recipe
+  const handleCreateReelFromPassage = useCallback(
+    (surahId: number, startAyah: number, endAyah: number, templateId?: string) => {
+      if (templateId) {
+        const tpl = VIRAL_STUDIO_TEMPLATES.find((t) => t.id === templateId);
+        if (tpl) {
+          setVideoConfig((prev) => ({ ...prev, ...tpl.configUpdates }));
+        }
+      }
+      loadChapterData(surahId, startAyah, endAyah);
+      setActiveTab('studio');
+      const chap = chaptersRef.current.find((c) => c.id === surahId);
+      showToast({
+        message: `Loaded ${chap?.name_simple || `Surah #${surahId}`} (${
+          startAyah === endAyah ? `Ayah ${startAyah}` : `Ayahs ${startAyah}–${endAyah}`
+        }) in Studio`,
+        type: 'success',
+      });
+    },
+    [loadChapterData, showToast]
+  );
+
+  // Jump to a specific verse or passage (and auto-scroll when in Reader)
+  const handleJumpToPassage = useCallback(
+    (surahId: number, startAyah?: number, endAyah?: number, targetTab?: 'reader' | 'studio') => {
+      loadChapterData(surahId, startAyah, endAyah);
+      if (startAyah) {
+        setJumpTarget({ verseKey: `${surahId}:${startAyah}`, nonce: Date.now() });
+      }
+      if (targetTab) {
+        setActiveTab(targetTab);
+      }
+    },
+    [loadChapterData]
   );
 
   // 1-Tap "Inspire Me" in Studio: cycles through daily curated passages
@@ -571,6 +642,15 @@ export default function Home() {
     [singleAyahAudio, verses, currentChapterId]
   );
 
+  const getCurrentSelectedBounds = useCallback(() => {
+    const nums = Array.from(selectedVerseKeysRef.current)
+      .map((k) => parseInt(k.split(':')[1], 10))
+      .filter((n) => !Number.isNaN(n))
+      .sort((a, b) => a - b);
+    if (nums.length === 0) return { start: undefined, end: undefined };
+    return { start: nums[0], end: nums[nums.length - 1] };
+  }, []);
+
   const handleSelectTranslation = useCallback(
     (id: number, name: string) => {
       setSelectedTranslationId(id);
@@ -580,9 +660,10 @@ export default function Home() {
         saveUserPreferences({ translationId: id, translationName: name });
         return next;
       });
-      loadChapterData(currentChapterId, undefined, undefined, id);
+      const { start, end } = getCurrentSelectedBounds();
+      loadChapterData(currentChapterId, start, end, id);
     },
-    [currentChapterId, loadChapterData]
+    [currentChapterId, loadChapterData, getCurrentSelectedBounds]
   );
 
   const handleUpdatePreferences = useCallback(
@@ -600,10 +681,11 @@ export default function Home() {
         if (updates.translationName) {
           setSelectedTranslationName(updates.translationName);
         }
-        loadChapterData(currentChapterId, undefined, undefined, updates.translationId);
+        const { start, end } = getCurrentSelectedBounds();
+        loadChapterData(currentChapterId, start, end, updates.translationId);
       }
     },
-    [currentReciter.id, selectedTranslationId, currentChapterId, loadChapterData]
+    [currentReciter.id, selectedTranslationId, currentChapterId, loadChapterData, getCurrentSelectedBounds]
   );
 
   const handleResetPreferences = useCallback(() => {
@@ -816,11 +898,16 @@ export default function Home() {
       {/* Main Content Area */}
       <main className="flex-1 w-full">
         {isLoadingVerses && verses.length === 0 ? (
-          <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-            <Loader2 className="w-10 h-10 animate-spin text-emerald-400" />
-            <p className="text-sm font-medium text-slate-400">
-              Loading Quran verses &amp; audio...
-            </p>
+          <div className="w-full max-w-4xl mx-auto px-4 py-10 space-y-5 animate-pulse">
+            <div className="h-44 rounded-3xl bg-slate-200/80 dark:bg-slate-800/60" />
+            <div className="flex items-center justify-center gap-2 py-2">
+              <Loader2 className="w-5 h-5 animate-spin text-emerald-500" />
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Loading Noble Quran verses &amp; audio...
+              </p>
+            </div>
+            <div className="h-36 rounded-2xl bg-slate-200/70 dark:bg-slate-800/50" />
+            <div className="h-36 rounded-2xl bg-slate-200/60 dark:bg-slate-800/40" />
           </div>
         ) : (
           <>
@@ -851,6 +938,7 @@ export default function Home() {
                 onCreateReelFromVerse={handleCreateReelFromVerse}
                 onUpdatePreferences={handleUpdatePreferences}
                 chapters={chapters}
+                jumpTarget={jumpTarget}
               />
             )}
 
@@ -890,6 +978,12 @@ export default function Home() {
               <CreationsView
                 onGoToStudio={() => setActiveTab('studio')}
                 onOpenInStudio={handleLoadProjectSnapshot}
+                bookmarks={bookmarks}
+                onRemoveBookmark={handleRemoveBookmark}
+                onReadBookmark={(bm) =>
+                  handleJumpToPassage(bm.chapterId, bm.verseNumber, bm.verseNumber, 'reader')
+                }
+                onStartQuickRecipe={handleCreateReelFromPassage}
               />
             )}
 
@@ -931,7 +1025,8 @@ export default function Home() {
         onClose={() => setIsSurahDrawerOpen(false)}
         chapters={chapters}
         currentChapterId={currentChapterId}
-        onSelectChapter={(id, start, end) => loadChapterData(id, start, end)}
+        onSelectChapter={(id, start, end) => handleJumpToPassage(id, start, end)}
+        onCreateReelFromPassage={handleCreateReelFromPassage}
         bookmarks={bookmarks}
         onRemoveBookmark={handleRemoveBookmark}
         lastRead={lastRead}

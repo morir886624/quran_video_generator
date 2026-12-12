@@ -6,9 +6,11 @@ import { UserPreferences } from '@/lib/preferences';
 import { SurahBanner } from './SurahBanner';
 import {
   cleanTranslationText,
+  sanitizeTajweedHtml,
   fetchAyahTafsirText,
   prefetchSurahTafsir,
 } from '@/lib/quran-api';
+import { useToast } from './ToastProvider';
 import { AVAILABLE_TAFSIRS, getReciterAyahUrl, POPULAR_RECITERS } from '@/lib/constants';
 import {
   updateBackgroundAudioSession,
@@ -51,8 +53,16 @@ import {
   ChevronLeft,
   Minus,
   Plus,
+  Share2,
+  Eye,
+  X,
+  Clock,
 } from 'lucide-react';
-import { saveLastRead, incrementEngagementMetric } from '@/lib/user-engagement';
+import {
+  saveLastRead,
+  incrementEngagementMetric,
+  buildShareableVerseUrl,
+} from '@/lib/user-engagement';
 
 type SurahPlaybackMode = 'off' | 'next-chapter' | 'repeat-chapter' | 'repeat-ayah';
 
@@ -162,6 +172,7 @@ interface ReaderViewProps {
   onCreateReelFromVerse?: (verseNumber: number) => void;
   onUpdatePreferences?: (updates: Partial<UserPreferences>) => void;
   chapters?: Chapter[];
+  jumpTarget?: { verseKey: string; nonce: number } | null;
 }
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
@@ -190,7 +201,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   onCreateReelFromVerse,
   onUpdatePreferences,
   chapters = [],
+  jumpTarget,
 }) => {
+  const { showToast } = useToast();
+  const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
+  const [showTajweedLegend, setShowTajweedLegend] = useState<boolean>(false);
+  const [highlightedVerseKey, setHighlightedVerseKey] = useState<string | null>(null);
+  const [isTopPlayerOutOfView, setIsTopPlayerOutOfView] = useState<boolean>(false);
+  const topPlayerRef = useRef<HTMLDivElement | null>(null);
   // ---------------------------------------------------------------------------
   // 1. Audio Playback & Sequential Recitation Pacer
   // ---------------------------------------------------------------------------
@@ -1124,9 +1142,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [showWordByWord, setShowWordByWord] = useState<boolean>(
     preferences?.showWordByWord ?? false
   );
-  const [localScriptType, setLocalScriptType] = useState<ArabicScriptType>(
-    preferences?.arabicScriptType || 'text_uthmani_tajweed'
+  const [localScriptTypeOverride, setLocalScriptTypeOverride] = useState<ArabicScriptType | null>(
+    null
   );
+  const localScriptType: ArabicScriptType =
+    preferences?.arabicScriptType || localScriptTypeOverride || 'text_uthmani_tajweed';
   const [localArabicSizeOverride, setLocalArabicSizeOverride] = useState<number | null>(null);
   const [localTransSizeOverride, setLocalTransSizeOverride] = useState<number | null>(null);
   const localArabicSize = preferences?.arabicFontSize || localArabicSizeOverride || 34;
@@ -1169,6 +1189,124 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
   }, [preferences?.showWordByWord]);
 
+  // Observe top audio player visibility to show sticky floating mini-player on scroll
+  useEffect(() => {
+    const el = topPlayerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsTopPlayerOutOfView(!entry.isIntersecting);
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isFocusMode, chapter.id]);
+
+  // Smoothly auto-scroll & pulse-highlight whenever user jumps to a specific Ayah/Bookmark
+  useEffect(() => {
+    if (!jumpTarget || verses.length === 0) return;
+    const matchesCurrentChapter = jumpTarget.verseKey.startsWith(`${chapter.id}:`);
+    if (!matchesCurrentChapter) return;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`verse-${jumpTarget.verseKey}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setHighlightedVerseKey(jumpTarget.verseKey);
+        setTimeout(() => setHighlightedVerseKey(null), 1800);
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [jumpTarget, verses, chapter.id]);
+
+  const handleSelectScriptType = (nextScript: ArabicScriptType) => {
+    setLocalScriptTypeOverride(nextScript);
+    onUpdatePreferences?.({ arabicScriptType: nextScript });
+  };
+
+  const handleShareVerse = async (verse: Verse) => {
+    const scriptKey = preferences?.arabicScriptType || 'text_uthmani';
+    const rawArabic = cleanTranslationText(
+      (verse[scriptKey] as string | undefined) || verse.text_uthmani
+    );
+    const transText = cleanTranslationText(verse.translations?.[0]?.text || '');
+    const shareUrl = buildShareableVerseUrl({
+      surahId: chapter.id,
+      startAyah: verse.verse_number,
+      endAyah: verse.verse_number,
+      tab: 'reader',
+    });
+    const text = `${rawArabic}\n\n"${transText}"\n— Surah ${chapter.name_simple} (${verse.verse_key})\n${shareUrl}`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `Surah ${chapter.name_simple} • Ayah ${verse.verse_key}`,
+          text,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({
+        message: `Verse & shareable link copied (${chapter.name_simple} ${verse.verse_key})`,
+        type: 'success',
+      });
+    } catch {
+      showToast({ message: 'Could not copy verse link', type: 'error' });
+    }
+  };
+
+  const handleShareSurah = async () => {
+    const shareUrl = buildShareableVerseUrl({
+      surahId: chapter.id,
+      tab: 'reader',
+    });
+    const text = `Read & listen to Surah ${chapter.name_simple} (${chapter.translated_name.name}) on Quran Video Studio:\n${shareUrl}`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `Surah ${chapter.name_simple} • Quran Video Studio`,
+          text,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // fallback
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({
+        message: `Shareable link copied for Surah ${chapter.name_simple}!`,
+        type: 'success',
+      });
+    } catch {
+      showToast({ message: 'Could not copy Surah link', type: 'error' });
+    }
+  };
+
+  const estimatedSelectedSeconds = useMemo(() => {
+    if (selectedVerseKeys.size === 0) return 0;
+    return verses
+      .filter((v) => selectedVerseKeys.has(v.verse_key))
+      .reduce(
+        (sum, v) => sum + Math.max(3, Math.round((v.text_uthmani?.length || 45) * 0.12)),
+        0
+      );
+  }, [verses, selectedVerseKeys]);
+
+  const showFloatingMiniPlayer =
+    (isTopPlayerOutOfView || isFocusMode) &&
+    (isPlaying || currentTime > 0 || currentPlayingIndex > 0);
+
   const handleCopy = (verse: Verse) => {
     // @ts-ignore
     const scriptText = cleanTranslationText(verse[preferences?.arabicScriptType || 'text_uthmani'] || verse.text_uthmani);
@@ -1181,16 +1319,100 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 pb-32">
-      {/* ===================================================================== */}
-      {/* SECTION 1: TOP SURAH HEADER, AUDIO PLAYER & TAFSIR SELECTOR          */}
-      {/* ===================================================================== */}
-      <section aria-label="Surah Player and Tafsir" className="mb-8">
-        {/* Surah Banner Card matching reference image */}
-        <SurahBanner chapter={chapter} />
+    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 pb-36">
+      {/* Floating Sticky Mini Audio Player when scrolled down or in Focus Mode */}
+      {showFloatingMiniPlayer && (
+        <div className="sticky top-[60px] sm:top-[68px] z-30 mb-4 animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="relative overflow-hidden rounded-2xl bg-white/95 dark:bg-[#0E1626]/95 backdrop-blur-md border border-emerald-500/30 shadow-lg shadow-slate-900/10 dark:shadow-black/50 px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={handleTogglePlaySurah}
+                className="w-8 h-8 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-all cursor-pointer"
+                title={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                )}
+              </button>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                  <span>{chapter.name_simple}</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                    {activeVerse?.verse_key || `${chapter.id}:${currentPlayingIndex + 1}`}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                  {currentReciterName || currentReciter?.name || 'Reciter'} •{' '}
+                  {formatSeconds(chapterCurrentTime)} / {formatSeconds(totalChapterDuration)}
+                </div>
+              </div>
+            </div>
 
-        {/* Integrated Gapless Audio Player & Recitation Controller matching Studio page */}
-        <div className="rounded-3xl bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-800/80 shadow-md dark:shadow-xl p-4 sm:p-5 mb-6 transition-colors">
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handlePrevAyah}
+                disabled={currentPlayingIndex === 0}
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                title="Previous Ayah"
+              >
+                <SkipBack className="w-3.5 h-3.5 fill-current" />
+              </button>
+              <button
+                type="button"
+                onClick={handleNextAyah}
+                disabled={currentPlayingIndex >= verses.length - 1}
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                title="Next Ayah"
+              >
+                <SkipForward className="w-3.5 h-3.5 fill-current" />
+              </button>
+            </div>
+
+            {/* Subtle bottom progress hairline */}
+            <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-slate-200/70 dark:bg-slate-800">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
+                style={{
+                  width: `${
+                    totalChapterDuration > 0
+                      ? Math.min(100, (chapterCurrentTime / totalChapterDuration) * 100)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SECTION 1: TOP SURAH HEADER & AUDIO PLAYER (Hidden in Zen Focus Mode) */}
+      {/* ===================================================================== */}
+      {!isFocusMode && (
+        <section aria-label="Surah Player and Tafsir" className="mb-6">
+          {/* Surah Banner Card */}
+          <SurahBanner
+            chapter={chapter}
+            onOpenSurahInfo={onOpenSurahInfo}
+            onCreateSurahReel={() => {
+              if (onCreateReelFromVerse) {
+                onCreateReelFromVerse(1);
+              } else {
+                onGoToStudio();
+              }
+            }}
+            onShareSurah={handleShareSurah}
+          />
+
+          {/* Integrated Gapless Audio Player & Recitation Controller */}
+          <div
+            ref={topPlayerRef}
+            className="rounded-3xl bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-800/80 shadow-md dark:shadow-xl p-4 sm:p-5 mb-5 transition-colors"
+          >
           {/* Top Bar inside Player: Status & Three-Point Options Menu */}
           <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-2 min-w-0">
@@ -1522,35 +1744,68 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* ===================================================================== */}
       {/* SECTION 2: READING THE QURAN WITH OR WITHOUT THE TAFSIR              */}
       {/* ===================================================================== */}
       <section aria-label="Reading the Quran with or without Tafsir">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 p-4 rounded-2xl bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-800/80 shadow-sm dark:shadow-md transition-colors">
+        <div className="flex flex-col gap-3 mb-4 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-800/80 shadow-sm dark:shadow-md transition-colors">
           
-          {/* Header Title & Info */}
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Quran Reading
-                </h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                  Surah {chapter.name_simple}
-                </span>
+          {/* Header Row: Title + Zen Focus Mode Toggle */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Customize your reading and exegesis experience
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {isFocusMode ? `Surah ${chapter.name_simple} • Calm Focus` : 'Reading Controls'}
+                  </h2>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                    {chapter.verses_count} Ayahs
+                  </span>
+                </div>
+                {!isFocusMode && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Script, word-by-word pronunciation, Tajweed &amp; Tafsir
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Calm Focus Mode Toggle (Ayah-app signature) */}
+              <button
+                type="button"
+                onClick={() => setIsFocusMode((prev) => !prev)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  isFocusMode
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+                title={isFocusMode ? 'Exit Calm Focus Mode' : 'Hide extra controls for serene reading'}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{isFocusMode ? 'Exit Focus' : 'Focus'}</span>
+              </button>
+
+              <button
+                onClick={onOpenTranslations}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 dark:bg-[#0B1120] dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
+                title={`Translation: ${currentTranslationName}`}
+              >
+                <Languages className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="hidden sm:inline max-w-[110px] truncate">
+                  {currentTranslationName}
+                </span>
+              </button>
             </div>
           </div>
 
-          {/* Controls */}
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Controls Strip */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
             {/* Mode Toggles */}
             <div className="inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
               <button
@@ -1636,13 +1891,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               </button>
             </div>
 
-            <div className="hidden sm:block w-px h-6 bg-slate-200 dark:bg-slate-700 mx-1"></div>
-
             {/* Script Type Segmented Control */}
             <div className="inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
               <button
-                onClick={() => setLocalScriptType('text_uthmani_tajweed')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                onClick={() => handleSelectScriptType('text_uthmani_tajweed')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   localScriptType === 'text_uthmani_tajweed'
                     ? 'bg-white dark:bg-[#0B1120] text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -1651,8 +1904,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 تجويد
               </button>
               <button
-                onClick={() => setLocalScriptType('text_indopak')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                onClick={() => handleSelectScriptType('text_indopak')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   localScriptType === 'text_indopak'
                     ? 'bg-white dark:bg-[#0B1120] text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -1661,8 +1914,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 IndoPak
               </button>
               <button
-                onClick={() => setLocalScriptType('text_uthmani')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                onClick={() => handleSelectScriptType('text_uthmani')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   localScriptType === 'text_uthmani'
                     ? 'bg-white dark:bg-[#0B1120] text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -1672,26 +1925,52 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               </button>
             </div>
 
-            <div className="hidden sm:block w-px h-6 bg-slate-200 dark:bg-slate-700 mx-1"></div>
-
-            {/* Info and Translation Shortcuts */}
-            <div className="flex items-center gap-1.5">
+            {localScriptType === 'text_uthmani_tajweed' && (
               <button
-                onClick={onOpenSurahInfo}
-                className="p-1.5 rounded-xl bg-white hover:bg-slate-50 dark:bg-[#0B1120] dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                title="About Surah"
+                type="button"
+                onClick={() => setShowTajweedLegend((prev) => !prev)}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                  showTajweedLegend
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+                title="Show Tajweed color guide"
               >
-                <Info className="w-4 h-4" />
+                <span className="flex items-center gap-0.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                </span>
+                <span>Color Key</span>
               </button>
-              <button
-                onClick={onOpenTranslations}
-                className="p-1.5 rounded-xl bg-white hover:bg-slate-50 dark:bg-[#0B1120] dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                title={`Translation: ${currentTranslationName}`}
-              >
-                <Languages className="w-4 h-4" />
-              </button>
-            </div>
+            )}
           </div>
+
+          {/* Interactive Tajweed Color Guide Legend */}
+          {localScriptType === 'text_uthmani_tajweed' && showTajweedLegend && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/70 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-300 animate-in fade-in duration-150">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" />
+                <span>Ikhfa / Idgham (Nasal)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E]" />
+                <span>Ghunnah (Heavy Nasal)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
+                <span>Madd (Elongation)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#0284C7]" />
+                <span>Qalqalah (Echo)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#94A3B8]" />
+                <span>Silent Letter</span>
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Verses Reading List */}
@@ -1715,16 +1994,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 key={verse.id}
                 id={`verse-${verse.verse_key}`}
                 className={`group relative rounded-2xl border transition-all duration-200 p-4 sm:p-6 ${
+                  highlightedVerseKey === verse.verse_key ? 'verse-jump-highlight ' : ''
+                }${
                   isCurrentlyPlaying
                     ? 'bg-emerald-50/80 dark:bg-slate-900/95 border-emerald-500 shadow-md ring-2 ring-emerald-500/40'
-                    : isSelectedForVideo
+                    : isSelectedForVideo && !isFocusMode
                     ? 'bg-emerald-50/40 dark:bg-slate-900/80 border-emerald-500/50 shadow-xs'
                     : 'bg-white dark:bg-slate-900/60 hover:bg-slate-50/80 dark:hover:bg-slate-900/80 border-slate-200 dark:border-slate-800 shadow-xs'
                 }`}
               >
                 {/* Verse Card Header Row */}
-                <div className="flex items-center justify-between mb-4 border-b border-slate-200/80 dark:border-slate-800/70 pb-3">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2 mb-4 border-b border-slate-200/80 dark:border-slate-800/70 pb-3">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                     {/* Ayah Key Badge */}
                     <span
                       className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
@@ -1766,8 +2047,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     {/* Copy Button */}
                     <button
                       onClick={() => handleCopy(verse)}
-                      className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400 transition-colors"
-                      title="Copy Verse"
+                      className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400 transition-colors cursor-pointer"
+                      title="Copy Verse Text"
                     >
                       {copiedKey === verse.verse_key ? (
                         <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -1776,17 +2057,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       )}
                     </button>
 
-                    {/* View Image Button */}
-                    {verse.image_url && (
-                      <a
-                        href={`https:${verse.image_url}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400 transition-colors flex items-center justify-center"
-                        title="View Quran Image"
+                    {/* 1-Tap Share Verse Deep Link Button */}
+                    {!isFocusMode && (
+                      <button
+                        type="button"
+                        onClick={() => handleShareVerse(verse)}
+                        className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400 transition-colors cursor-pointer"
+                        title="Share Verse & Direct Link"
                       >
-                        <ImageIcon className="w-3.5 h-3.5" />
-                      </a>
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
 
                     {/* Bookmark Verse Button */}
@@ -1828,8 +2108,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Right Actions: 1-Tap "Make Reel" + Range Toggle */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Right Actions: 1-Tap "Make Reel" + Range Toggle (Hidden in Focus Mode) */}
+                  {!isFocusMode && (
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {onCreateReelFromVerse && (
                       <button
                         type="button"
@@ -1854,16 +2135,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       {isSelectedForVideo ? (
                         <>
                           <CheckSquare className="w-3.5 h-3.5" />
-                          <span>Selected</span>
+                          <span className="hidden xs:inline sm:inline">Selected</span>
                         </>
                       ) : (
                         <>
                           <Square className="w-3.5 h-3.5" />
-                          <span>Select</span>
+                          <span className="hidden xs:inline sm:inline">Select</span>
                         </>
                       )}
                     </button>
                   </div>
+                  )}
                 </div>
 
                 {/* Arabic Calligraphy Verse Text */}
@@ -1936,8 +2218,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     })
                   ) : (
                     <>
-                      {/* @ts-ignore */}
-                      <span dangerouslySetInnerHTML={{ __html: cleanTranslationText(verse[localScriptType] || verse.text_uthmani) }} />
+                      {localScriptType === 'text_uthmani_tajweed' && verse.text_uthmani_tajweed ? (
+                        <span
+                          dangerouslySetInnerHTML={{
+                            __html: sanitizeTajweedHtml(verse.text_uthmani_tajweed),
+                          }}
+                        />
+                      ) : (
+                        <span>
+                          {/* @ts-ignore */}
+                          {cleanTranslationText(verse[localScriptType] || verse.text_uthmani)}
+                        </span>
+                      )}
                       {preferences?.showAyahNumber !== false && (
                         <span
                           className="inline-block font-bold mx-2"
@@ -2070,28 +2362,46 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         )}
       </section>
 
-      {/* Floating Bottom Quick Video Action Pill */}
-      {selectedVerseKeys.size > 0 && (
-        <div className="fixed bottom-16 sm:bottom-20 left-0 right-0 z-30 px-4 pointer-events-none flex justify-center animate-in fade-in slide-in-from-bottom-4 duration-200">
-          <div className="pointer-events-auto flex items-center justify-between gap-4 px-5 py-3 rounded-full bg-white/95 dark:bg-slate-900/95 border border-emerald-500/40 shadow-xl shadow-slate-400/20 dark:shadow-black/80 backdrop-blur-md max-w-md w-full">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center">
+      {/* Floating Bottom Quick Video Action Pill (Hidden in Zen Focus Mode) */}
+      {!isFocusMode && selectedVerseKeys.size > 0 && (
+        <div className="fixed bottom-[74px] lg:bottom-6 left-0 right-0 z-30 px-4 pointer-events-none flex justify-center animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <div className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-2.5 rounded-full bg-white/95 dark:bg-slate-900/95 border border-emerald-500/40 shadow-xl shadow-slate-400/25 dark:shadow-black/80 backdrop-blur-md max-w-md w-full">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
                 {selectedVerseKeys.size}
               </span>
-              <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
-                {selectedVerseKeys.size === 1
-                  ? '1 Ayah for Video'
-                  : `${selectedVerseKeys.size} Ayahs for Video`}
-              </span>
+              <div className="min-w-0">
+                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">
+                  {selectedVerseKeys.size === 1
+                    ? '1 Ayah Selected'
+                    : `${selectedVerseKeys.size} Ayahs Selected`}
+                </span>
+                {estimatedSelectedSeconds > 0 && (
+                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <Clock className="w-2.5 h-2.5 text-emerald-500" />
+                    <span>~{estimatedSelectedSeconds}s reel</span>
+                  </span>
+                )}
+              </div>
             </div>
 
-            <button
-              onClick={onGoToStudio}
-              className="flex items-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-900/40 transition-all active:scale-95"
-            >
-              <Video className="w-4 h-4" />
-              <span>Create Video</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleClearSelection}
+                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Reset selection to 1 Ayah"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={onGoToStudio}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-900/30 transition-all active:scale-95 cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+                <span>Create Reel</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

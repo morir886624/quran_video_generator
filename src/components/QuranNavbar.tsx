@@ -67,7 +67,7 @@ export const QuranNavbar: React.FC<QuranNavbarProps> = ({
         {/* Center-Left: Surah & Verse Search Pill */}
         <button
           onClick={onOpenSurahDrawer}
-          title="Search Surahs, Jump to Ayah (e.g. 2:255), or Open Bookmarks"
+          title="Search Surahs, Moods, Phrases, or Jump to Ayah (e.g. 2:255)"
           className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/90 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/70 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 transition-all active:scale-95 shadow-2xs cursor-pointer min-w-0"
         >
           <Search className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -132,7 +132,7 @@ export const QuranNavbar: React.FC<QuranNavbarProps> = ({
             }`}
           >
             <Film className="w-3.5 h-3.5" />
-            <span>Creations</span>
+            <span>Library</span>
             {creationsCount > 0 && (
               <span
                 className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${

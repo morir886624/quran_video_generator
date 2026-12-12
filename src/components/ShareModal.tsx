@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Share2,
@@ -8,12 +8,12 @@ import {
   Copy,
   Check,
   Smartphone,
-  ExternalLink,
-  MessageCircle,
-  Send,
+  Link2,
   Loader2,
 } from 'lucide-react';
 import { saveVideoToDevice, shareVideo } from '@/lib/video-recorder';
+import { buildShareableVerseUrl } from '@/lib/user-engagement';
+import { useBackButton } from '@/lib/back-button';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -23,6 +23,7 @@ interface ShareModalProps {
   filename: string;
   title: string;
   text?: string;
+  surahId?: number;
   surahName?: string;
   ayahRange?: string;
   reciterName?: string;
@@ -68,25 +69,49 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   filename,
   title,
   text = 'Created with Quran Video Studio',
+  surahId,
   surahName,
   ayahRange,
   reciterName,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [isSharingNative, setIsSharingNative] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  useBackButton(isOpen, onClose, 30);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const deepLinkUrl = buildShareableVerseUrl({
+    surahId: surahId || 1,
+    tab: 'studio',
+  });
 
   const fullShareText = `${title}\n${text ? `${text}\n` : ''}${
     surahName ? `📖 Surah: ${surahName} (${ayahRange || ''})\n` : ''
-  }${reciterName ? `🎙️ Reciter: ${reciterName}\n` : ''}#Quran #Islam #QuranRecitation`;
+  }${reciterName ? `🎙️ Reciter: ${reciterName}\n` : ''}✨ ${deepLinkUrl}\n#Quran #Islam #QuranRecitation`;
 
   const handleCopyCaption = () => {
     navigator.clipboard.writeText(fullShareText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyLink = () => {
+    navigator.clipboard.writeText(deepLinkUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const handleNativeShare = async () => {
@@ -129,27 +154,35 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     }
   };
 
-  // Social Sharing URLs
+  // Social Sharing URLs with real deep link
   const encodedText = encodeURIComponent(fullShareText);
+  const encodedUrl = encodeURIComponent(deepLinkUrl);
   const whatsappUrl = `https://api.whatsapp.com/send?text=${encodedText}`;
-  const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent('https://quran.com')}&text=${encodedText}`;
+  const telegramUrl = `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`;
   const twitterUrl = `https://twitter.com/intent/tweet?text=${encodedText}`;
-  const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent('https://quran.com')}&quote=${encodedText}`;
+  const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}&quote=${encodedText}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-md bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4"
+      >
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+          aria-label="Close share dialog"
+          className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Header */}
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20">
             <Share2 className="w-5 h-5" />
           </div>
           <div>
@@ -157,7 +190,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               Share Quran Video
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {surahName ? `${surahName} • ${ayahRange}` : 'Share with your favorite apps'}
+              {surahName ? `${surahName} • ${ayahRange}` : 'Share the reward (Sadaqah Jariyah)'}
             </p>
           </div>
         </div>
@@ -166,20 +199,20 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         <button
           onClick={handleNativeShare}
           disabled={isSharingNative}
-          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-md shadow-emerald-950/20 active:scale-95 transition-all disabled:opacity-75"
+          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-md shadow-emerald-950/20 active:scale-95 transition-all disabled:opacity-75 cursor-pointer"
         >
           {isSharingNative ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
             <Smartphone className="w-4 h-4" />
           )}
-          <span>{isSharingNative ? 'Opening App Chooser...' : 'Open in Phone Apps (Share Sheet)'}</span>
+          <span>{isSharingNative ? 'Opening App Chooser...' : 'Share Video via Phone Apps'}</span>
         </button>
 
         {/* Apps Grid */}
         <div className="space-y-1.5 pt-1">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Direct Share to Social Apps
+            Post Caption &amp; Link Directly
           </span>
           <div className="grid grid-cols-4 gap-2">
             {/* WhatsApp */}
@@ -228,31 +261,43 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           </div>
         </div>
 
-        {/* Secondary Actions: Copy & Save */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        {/* Secondary Actions: Copy Caption, Copy Link, Save */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
           <button
             onClick={handleCopyCaption}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
           >
             {copied ? (
               <Check className="w-3.5 h-3.5 text-emerald-500" />
             ) : (
               <Copy className="w-3.5 h-3.5" />
             )}
-            <span>{copied ? 'Caption Copied!' : 'Copy Caption'}</span>
+            <span>{copied ? 'Copied!' : 'Caption'}</span>
+          </button>
+
+          <button
+            onClick={handleCopyLink}
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+          >
+            {copiedLink ? (
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
+            ) : (
+              <Link2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <span>{copiedLink ? 'Copied!' : 'App Link'}</span>
           </button>
 
           <button
             onClick={handleSaveVideo}
             disabled={isSaving}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-60"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-60 cursor-pointer"
           >
             {isSaving ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             )}
-            <span>{isSaving ? 'Saving...' : 'Save Video'}</span>
+            <span>{isSaving ? 'Saving...' : 'Save'}</span>
           </button>
         </div>
 

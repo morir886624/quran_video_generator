@@ -19,6 +19,25 @@ export function cleanTranslationText(text: string): string {
 }
 
 /**
+ * Safely renders Tajweed HTML from Quran.com (preserving only <tajweed class="..."> spans
+ * while removing verse-end markers or unsafe tags).
+ */
+export function sanitizeTajweedHtml(html: string): string {
+  if (!html) return '';
+  // Replace <tajweed class="foo">...</tajweed> with <span class="foo">...</span>
+  // and strip <span class="end">...</span> since we render our own Ayah number symbol
+  return html
+    .replace(/<span[^>]*class=["'][^"']*end[^"']*["'][^>]*>.*?<\/span>/gi, '')
+    .replace(
+      /<tajweed\s+class=["']([a-z0-9_\-\s]+)["']>/gi,
+      '<span class="$1">'
+    )
+    .replace(/<\/tajweed>/gi, '</span>')
+    .replace(/<(?!\/?span(?:\s+class="[a-z0-9_\-\s]+")?>)[^>]+>/gi, '')
+    .trim();
+}
+
+/**
  * Fetches all 114 Surahs from Quran.com API
  */
 export async function fetchChapters(): Promise<Chapter[]> {
@@ -334,6 +353,67 @@ export async function prefetchSurahTafsir(
     return await fetchPersianTafsirSurah(surahId, source as PersianTafsirEdition);
   }
   return {};
+}
+
+export interface QuranSearchHit {
+  verseKey: string;
+  surahId: number;
+  ayahNumber: number;
+  arabicText: string;
+  translationText: string;
+}
+
+/**
+ * Searches Quranic verses across all 6,236 ayahs using the public Quran.com v4 search API.
+ */
+export async function searchQuranVerses(
+  query: string,
+  signal?: AbortSignal
+): Promise<QuranSearchHit[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 3) return [];
+
+  try {
+    const res = await fetch(
+      `${BASE_URL}/search?q=${encodeURIComponent(trimmed)}&size=8&language=en`,
+      {
+        headers: { Accept: 'application/json' },
+        signal,
+      }
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const results = data?.search?.results;
+    if (!Array.isArray(results)) return [];
+
+    const hits: QuranSearchHit[] = [];
+    for (const item of results) {
+      const verseKey = typeof item?.verse_key === 'string' ? item.verse_key : '';
+      const [sStr, aStr] = verseKey.split(':');
+      const surahId = parseInt(sStr, 10);
+      const ayahNumber = parseInt(aStr, 10);
+      if (Number.isNaN(surahId) || Number.isNaN(ayahNumber)) continue;
+
+      const translationRaw =
+        Array.isArray(item.translations) && item.translations[0]?.text
+          ? String(item.translations[0].text)
+          : '';
+
+      hits.push({
+        verseKey,
+        surahId,
+        ayahNumber,
+        arabicText: cleanTranslationText(String(item.text || '')),
+        translationText: cleanTranslationText(translationRaw),
+      });
+    }
+    return hits;
+  } catch (err) {
+    if ((err as Error)?.name !== 'AbortError') {
+      console.warn('Verse search unavailable:', err);
+    }
+    return [];
+  }
 }
 
 

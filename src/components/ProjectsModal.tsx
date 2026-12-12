@@ -40,6 +40,27 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   const [titleInput, setTitleInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmStartFresh, setConfirmStartFresh] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmDeleteId(null);
+        setConfirmStartFresh(false);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  const handleCloseModal = () => {
+    setConfirmDeleteId(null);
+    setConfirmStartFresh(false);
+    onClose();
+  };
 
   const loadProjects = React.useCallback(async () => {
     try {
@@ -93,9 +114,13 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm('Are you sure you want to delete this saved project?')) return;
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
     try {
       await deleteProject(id);
+      setConfirmDeleteId(null);
       await loadProjects();
     } catch (err) {
       console.error('Failed to delete project:', err);
@@ -103,11 +128,17 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="relative w-full max-w-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-6 max-h-[88vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in"
+      onClick={handleCloseModal}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 sm:p-6 max-h-[88vh] overflow-y-auto"
+      >
         <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          onClick={handleCloseModal}
+          className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -162,18 +193,37 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
             Your Saved Projects ({projects.length})
           </span>
-          <button
-            onClick={() => {
-              if (confirm('Start a fresh project with default settings?')) {
-                onResetNewProject();
-                onClose();
-              }
-            }}
-            className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Start Fresh</span>
-          </button>
+          {confirmStartFresh ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfirmStartFresh(false)}
+                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetNewProject();
+                  setConfirmStartFresh(false);
+                  onClose();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                Reset Now
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmStartFresh(true)}
+              className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-semibold hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Start Fresh</span>
+            </button>
+          )}
         </div>
 
         {/* 2. Projects List */}
@@ -210,13 +260,19 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={(e) => handleDelete(proj.id, e)}
-                    title="Delete Draft"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition-colors"
+                    title={confirmDeleteId === proj.id ? 'Tap again to delete' : 'Delete Draft'}
+                    className={`px-2 py-1 rounded-lg transition-colors cursor-pointer text-[11px] font-bold flex items-center gap-1 ${
+                      confirmDeleteId === proj.id
+                        ? 'bg-rose-600 text-white'
+                        : 'text-slate-400 hover:text-rose-500 p-1.5'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {confirmDeleteId === proj.id && <span>Delete?</span>}
                   </button>
                   <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all" />
                 </div>

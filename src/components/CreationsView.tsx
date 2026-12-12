@@ -14,7 +14,13 @@ import {
 } from '@/lib/storage-db';
 import { saveVideoToDevice, shareVideo } from '@/lib/video-recorder';
 import { VideoConfig } from '@/types/quran';
+import {
+  BookmarkedAyah,
+  QUICK_START_REEL_RECIPES,
+} from '@/lib/user-engagement';
+import { resolveSafeEndAyah } from '@/lib/daily-suggestions';
 import { ShareModal } from './ShareModal';
+import { useToast } from './ToastProvider';
 import {
   Film,
   Download,
@@ -34,6 +40,9 @@ import {
   BookOpen,
   AlertTriangle,
   Loader2,
+  Bookmark,
+  Video,
+  ArrowRight,
 } from 'lucide-react';
 
 function YoutubeIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -53,30 +62,50 @@ interface CreationsViewProps {
     videoConfig?: VideoConfig;
   }) => void;
   onGoToStudio: () => void;
+  bookmarks?: BookmarkedAyah[];
+  onRemoveBookmark?: (verseKey: string) => void;
+  onReadBookmark?: (bm: BookmarkedAyah) => void;
+  onStartQuickRecipe?: (
+    surahId: number,
+    startAyah: number,
+    endAyah: number,
+    templateId?: string
+  ) => void;
 }
 
 export const CreationsView: React.FC<CreationsViewProps> = ({
   onOpenInStudio,
   onGoToStudio,
+  bookmarks = [],
+  onRemoveBookmark,
+  onReadBookmark,
+  onStartQuickRecipe,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'videos' | 'drafts'>('videos');
+  const { showToast } = useToast();
+  const [activeSubTab, setActiveSubTab] = useState<'videos' | 'drafts' | 'bookmarks'>('videos');
   const [videos, setVideos] = useState<ExportedVideoItem[]>([]);
   const [drafts, setDrafts] = useState<ProjectDraft[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [storageUsage, setStorageUsage] = useState({ videoCount: 0, totalSizeBytes: 0 });
 
-  // YouTube modal state
+  // Creator Copy Suite & Share modal states
   const [activeYoutubeVideo, setActiveYoutubeVideo] = useState<ExportedVideoItem | null>(null);
   const [activeShareVideo, setActiveShareVideo] = useState<ExportedVideoItem | null>(null);
+  const [copiedReels, setCopiedReels] = useState(false);
   const [copiedTitle, setCopiedTitle] = useState(false);
   const [copiedDesc, setCopiedDesc] = useState(false);
   const [copiedArabic, setCopiedArabic] = useState(false);
   const [copiedTrans, setCopiedTrans] = useState(false);
 
-  // Saving / Sharing states
+  // Saving / Sharing / In-app Confirm states
   const [actionFeedback, setActionFeedback] = useState<Record<string, string>>({});
   const [isProcessingAction, setIsProcessingAction] = useState<string | null>(null);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'video' | 'draft';
+    id: string;
+    label: string;
+  } | null>(null);
 
   // Video Object URLs cache
   const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
@@ -151,17 +180,34 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
     };
   }, []);
 
-  const handleDeleteVideo = async (id: string, e?: React.MouseEvent) => {
+  const handleDeleteVideo = (vid: ExportedVideoItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (!confirm('Are you sure you want to remove this video from your library?')) return;
+    setPendingDelete({
+      kind: 'video',
+      id: vid.id,
+      label: vid.title || vid.chapterName,
+    });
+  };
+
+  const handleConfirmPendingDelete = async () => {
+    if (!pendingDelete) return;
+    const { kind, id } = pendingDelete;
+    setPendingDelete(null);
     try {
-      await deleteExportedVideo(id);
-      if (videoUrls[id]) {
-        URL.revokeObjectURL(videoUrls[id]);
+      if (kind === 'video') {
+        await deleteExportedVideo(id);
+        if (videoUrls[id]) {
+          URL.revokeObjectURL(videoUrls[id]);
+        }
+        showToast({ message: 'Video removed from library', type: 'info' });
+      } else {
+        await deleteProject(id);
+        showToast({ message: 'Draft deleted', type: 'info' });
       }
       await loadData();
     } catch (err) {
-      console.error('Failed to delete video:', err);
+      console.error(`Failed to delete ${kind}:`, err);
+      showToast({ message: `Failed to delete ${kind}`, type: 'error' });
     }
   };
 
@@ -175,20 +221,19 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
       });
       setIsClearConfirmOpen(false);
       await loadData();
+      showToast({ message: 'All exported videos cleared', type: 'success' });
     } catch (err) {
       console.error('Failed to clear videos:', err);
     }
   };
 
-  const handleDeleteDraft = async (id: string, e?: React.MouseEvent) => {
+  const handleDeleteDraft = (draft: ProjectDraft, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (!confirm('Are you sure you want to delete this draft?')) return;
-    try {
-      await deleteProject(id);
-      await loadData();
-    } catch (err) {
-      console.error('Failed to delete draft:', err);
-    }
+    setPendingDelete({
+      kind: 'draft',
+      id: draft.id,
+      label: draft.title,
+    });
   };
 
   const handleSaveToDevice = async (video: ExportedVideoItem) => {
@@ -272,7 +317,7 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>My Creations</span>
+              <span>My Library</span>
               <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
                 {videos.length} {videos.length === 1 ? 'Video' : 'Videos'}
               </span>
@@ -308,35 +353,50 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
         </div>
       </div>
 
-      {/* Sub Tabs: Exported Videos vs Saved Drafts */}
-      <div className="flex items-center gap-2 mb-6 border-b border-slate-200 dark:border-slate-800 pb-3">
+      {/* Sub Tabs: Exported Videos | Saved Drafts | Saved Ayahs */}
+      <div className="flex items-center gap-2 mb-6 border-b border-slate-200 dark:border-slate-800 pb-3 overflow-x-auto no-scrollbar">
         <button
           onClick={() => setActiveSubTab('videos')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+          className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
             activeSubTab === 'videos'
-              ? 'bg-emerald-500 text-white shadow-md shadow-emerald-950/20'
+              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/20'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white bg-slate-100 dark:bg-slate-800/60'
           }`}
         >
           <FileVideo className="w-4 h-4" />
-          <span>Exported Videos</span>
-          <span className="ml-1 text-xs px-1.5 py-0.2 rounded-full bg-white/20">
+          <span>Videos</span>
+          <span className="ml-0.5 text-[11px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/15">
             {videos.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveSubTab('drafts')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+          className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
             activeSubTab === 'drafts'
-              ? 'bg-emerald-500 text-white shadow-md shadow-emerald-950/20'
+              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/20'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white bg-slate-100 dark:bg-slate-800/60'
           }`}
         >
           <FolderKanban className="w-4 h-4" />
-          <span>Saved Drafts</span>
-          <span className="ml-1 text-xs px-1.5 py-0.2 rounded-full bg-white/20">
+          <span>Drafts</span>
+          <span className="ml-0.5 text-[11px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/15">
             {drafts.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('bookmarks')}
+          className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+            activeSubTab === 'bookmarks'
+              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/20'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white bg-slate-100 dark:bg-slate-800/60'
+          }`}
+        >
+          <Bookmark className="w-4 h-4" />
+          <span>Saved Ayahs</span>
+          <span className="ml-0.5 text-[11px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/15">
+            {bookmarks.length}
           </span>
         </button>
       </div>
@@ -353,23 +413,65 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
           {activeSubTab === 'videos' && (
             <div>
               {videos.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 px-4 text-center rounded-3xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800">
-                  <div className="w-16 h-16 rounded-3xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
-                    <FileVideo className="w-8 h-8" />
+                <div className="rounded-3xl bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-6">
+                  <div className="text-center max-w-md mx-auto space-y-2">
+                    <div className="w-14 h-14 rounded-3xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+                      <Sparkles className="w-7 h-7" />
+                    </div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                      Create Your First Quran Reel in 15 Seconds
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                      Every HD video you export is saved offline right here with 1-click Reels &amp; YouTube captions. Pick a ready-to-go starter below:
+                    </p>
                   </div>
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-1">
-                    No Exported Videos Yet
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6">
-                    Every video you generate in the Studio will be permanently stored here with offline playback, 1-click YouTube metadata, and instant re-editing.
-                  </p>
-                  <button
-                    onClick={onGoToStudio}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-950/20 active:scale-95 transition-all"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Open Video Studio</span>
-                  </button>
+
+                  {/* 3 One-Tap Viral Starter Recipes */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {QUICK_START_REEL_RECIPES.map((recipe) => (
+                      <button
+                        key={recipe.id}
+                        type="button"
+                        onClick={() => {
+                          if (onStartQuickRecipe) {
+                            onStartQuickRecipe(
+                              recipe.surahId,
+                              recipe.startAyah,
+                              recipe.endAyah,
+                              recipe.templateId
+                            );
+                          } else {
+                            onGoToStudio();
+                          }
+                        }}
+                        style={{ background: recipe.gradient }}
+                        className="relative p-4 rounded-2xl text-left text-white shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer flex flex-col justify-between min-h-[118px] border border-white/10"
+                      >
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-xs w-fit">
+                          {recipe.badge}
+                        </span>
+                        <div className="mt-3">
+                          <div className="text-sm font-extrabold leading-tight">
+                            {recipe.title}
+                          </div>
+                          <div className="text-[11px] text-white/80 mt-0.5 flex items-center justify-between gap-2">
+                            <span className="truncate">{recipe.subtitle}</span>
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="text-center">
+                    <button
+                      onClick={onGoToStudio}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-950/20 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Video className="w-4 h-4" />
+                      <span>Open Blank Video Studio</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -411,9 +513,9 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
 
                           {/* Delete button */}
                           <button
-                            onClick={(e) => handleDeleteVideo(vid.id, e)}
+                            onClick={(e) => handleDeleteVideo(vid, e)}
                             title="Delete video"
-                            className="absolute top-3 right-3 p-2 rounded-xl bg-black/70 backdrop-blur-md text-slate-300 hover:text-rose-400 transition-colors shadow"
+                            className="absolute top-3 right-3 p-2 rounded-xl bg-black/70 backdrop-blur-md text-slate-300 hover:text-rose-400 transition-colors shadow cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -549,8 +651,9 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
                             {draft.title}
                           </h4>
                           <button
-                            onClick={(e) => handleDeleteDraft(draft.id, e)}
-                            className="text-slate-400 hover:text-rose-500 p-1"
+                            onClick={(e) => handleDeleteDraft(draft, e)}
+                            className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
+                            title="Delete draft"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -591,26 +694,145 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
               )}
             </div>
           )}
+          {/* SubTab 3: Saved Ayahs (Bookmarks) */}
+          {activeSubTab === 'bookmarks' && (
+            <div>
+              {bookmarks.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 px-4 text-center rounded-3xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800">
+                  <div className="w-14 h-14 rounded-3xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
+                    <Bookmark className="w-7 h-7" />
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-1">
+                    No Bookmarked Ayahs Yet
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mb-5">
+                    Tap the bookmark icon on any verse in the Reader to build your personal collection of inspiring Ayahs for reflection and video Reels.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {bookmarks.map((bm) => (
+                    <div
+                      key={bm.verseKey}
+                      className="p-4 rounded-3xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                            <Bookmark className="w-3.5 h-3.5 fill-current text-amber-500" />
+                            <span>
+                              Surah {bm.chapterName} • Ayah {bm.verseNumber}
+                            </span>
+                          </span>
+                          {onRemoveBookmark && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveBookmark(bm.verseKey)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+                              title="Remove bookmark"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div
+                          dir="rtl"
+                          className="font-quran text-xl text-slate-900 dark:text-amber-100 leading-loose line-clamp-2"
+                        >
+                          {bm.arabicSnippet}
+                        </div>
+                        {bm.translationSnippet && (
+                          <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                            {bm.translationSnippet}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        {onReadBookmark && (
+                          <button
+                            type="button"
+                            onClick={() => onReadBookmark(bm)}
+                            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>Read</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const safeEnd = resolveSafeEndAyah(
+                              bm.chapterId,
+                              bm.verseNumber,
+                              bm.verseNumber
+                            );
+                            if (onStartQuickRecipe) {
+                              onStartQuickRecipe(bm.chapterId, bm.verseNumber, safeEnd);
+                            } else {
+                              onGoToStudio();
+                            }
+                          }}
+                          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Make Reel</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
 
-      {/* YouTube Creator Suite Modal */}
+      {/* YouTube & Socials Creator Suite Modal */}
       {activeYoutubeVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in"
+          onClick={() => setActiveYoutubeVideo(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
+          >
             <button
               onClick={() => setActiveYoutubeVideo(null)}
-              className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
             <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-200 dark:border-slate-800 text-sm font-bold text-red-600 dark:text-red-400">
               <YoutubeIcon className="w-5 h-5" />
-              <span>YouTube &amp; Socials Creator Suite</span>
+              <span>Reels, TikTok &amp; YouTube Copy Suite</span>
             </div>
 
             <div className="space-y-4">
+              {/* TikTok & Instagram Reels Caption */}
+              <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  <span>TikTok &amp; Instagram Reels Caption:</span>
+                  <button
+                    onClick={() =>
+                      copyText(
+                        `📖 Surah ${activeYoutubeVideo.chapterName} (${activeYoutubeVideo.verseRange}) • Recited by ${activeYoutubeVideo.reciterName}\n\n${activeYoutubeVideo.fullTranslationText.slice(0, 220)}${activeYoutubeVideo.fullTranslationText.length > 220 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels`,
+                        setCopiedReels
+                      )
+                    }
+                    className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer"
+                  >
+                    {copiedReels ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedReels ? 'Copied!' : 'Copy Reels Caption'}</span>
+                  </button>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/80 text-xs text-slate-800 dark:text-slate-200 select-text whitespace-pre-line">
+                  {`📖 Surah ${activeYoutubeVideo.chapterName} (${activeYoutubeVideo.verseRange}) • ${activeYoutubeVideo.reciterName}\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah`}
+                </div>
+              </div>
+
               {/* Title */}
               <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -725,6 +947,45 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
         </div>
       )}
 
+      {/* In-App Confirmation Modal for Deleting a Single Video or Draft */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div>
+              <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                Delete {pendingDelete.kind === 'video' ? 'Exported Video' : 'Saved Draft'}?
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                &ldquo;{pendingDelete.label}&rdquo; will be permanently removed from your local library.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setPendingDelete(null)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmPendingDelete}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Interactive Share Modal (WhatsApp, Telegram, X, Facebook, Download) */}
       {activeShareVideo && (
         <ShareModal
@@ -735,6 +996,7 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
           filename={`${activeShareVideo.chapterName.toLowerCase().replace(/\s+/g, '-')}-${activeShareVideo.id}.mp4`}
           title={activeShareVideo.youtubeTitle || activeShareVideo.title}
           text={`${activeShareVideo.chapterName} (${activeShareVideo.verseRange}) - ${activeShareVideo.reciterName}`}
+          surahId={activeShareVideo.chapterId}
           surahName={activeShareVideo.chapterName}
           ayahRange={activeShareVideo.verseRange}
           reciterName={activeShareVideo.reciterName}

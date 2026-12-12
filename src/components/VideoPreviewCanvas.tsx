@@ -33,7 +33,10 @@ import {
   updateBackgroundAudioSession,
   stopBackgroundAudioSession,
 } from '@/lib/background-audio';
-import { incrementEngagementMetric } from '@/lib/user-engagement';
+import {
+  incrementEngagementMetric,
+  buildShareableVerseUrl,
+} from '@/lib/user-engagement';
 import { useToast } from './ToastProvider';
 
 export const TriangleIcon: React.FC<{ direction: 'down' | 'up'; className?: string }> = ({
@@ -476,20 +479,90 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
     onChangeConfig?.({ playbackSpeed: nextSpeed });
   }, [playbackSpeed, onChangeConfig]);
 
-  // 1-Tap Instant 1080p Ayah Quote Card (PNG) Snapshot
-  const handleSaveInstantCard = (e: React.MouseEvent) => {
+  const handleCycleAspectRatio = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const order: Array<VideoConfig['aspectRatio']> = ['9:16', '1:1', '16:9'];
+      const idx = order.indexOf(config.aspectRatio);
+      const nextRatio = order[(idx + 1) % order.length];
+      onChangeConfig?.({ aspectRatio: nextRatio });
+      showToast({
+        message:
+          nextRatio === '9:16'
+            ? 'Format: 9:16 Reels, TikTok & Shorts'
+            : nextRatio === '1:1'
+            ? 'Format: 1:1 Square Feed Post'
+            : 'Format: 16:9 YouTube Widescreen',
+        type: 'info',
+        duration: 2000,
+      });
+    },
+    [config.aspectRatio, onChangeConfig, showToast]
+  );
+
+  // Desktop keyboard shortcuts: Space = Play/Pause, Left/Right = Prev/Next Ayah
+  useEffect(() => {
+    if (isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        handleNext();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        handlePrev();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen, togglePlay, handleNext, handlePrev]);
+
+  // 1-Tap Instant 1080p Ayah Quote Card (PNG) Snapshot + Native Share support
+  const handleSaveInstantCard = (e: React.MouseEvent, preferShare = false) => {
     e.stopPropagation();
     const canvas = canvasRef.current;
     if (!canvas) return;
     try {
-      canvas.toBlob((blob) => {
+      canvas.toBlob(async (blob) => {
         if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
         const surahSlug = (chapter?.name_simple || 'quran').toLowerCase().replace(/\s+/g, '-');
         const ayahNum = currentVerse?.verse_number || 1;
+        const filename = `${surahSlug}-ayah-${ayahNum}-card.png`;
+
+        if (preferShare && typeof navigator !== 'undefined' && navigator.share) {
+          try {
+            const file = new File([blob], filename, { type: 'image/png' });
+            const shareUrl = buildShareableVerseUrl({
+              surahId: chapter?.id || 1,
+              startAyah: ayahNum,
+              endAyah: ayahNum,
+              tab: 'studio',
+            });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                title: `Surah ${chapter?.name_simple || 'Quran'} • Ayah ${ayahNum}`,
+                text: `Surah ${chapter?.name_simple || 'Quran'} (${chapter?.id || 1}:${ayahNum}) — Created with Quran Video Studio\n${shareUrl}`,
+                files: [file],
+              });
+              incrementEngagementMetric('cardsSaved', 1);
+              return;
+            }
+          } catch {
+            // Fall through to instant download if share cancelled or unsupported
+          }
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
         a.href = url;
-        a.download = `${surahSlug}-ayah-${ayahNum}-card.png`;
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -647,11 +720,22 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
           >
             <canvas ref={canvasRef} className="w-full h-full object-contain" />
 
-            {/* Top Floating Canvas Utility Pills (Safe Zone & Instant PNG Quote Card) */}
+            {/* Top Floating Canvas Utility Pills (Format, Safe Zone & Instant PNG Quote Card) */}
             <div
               className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5"
               onClick={(e) => e.stopPropagation()}
             >
+              {onChangeConfig && (
+                <button
+                  type="button"
+                  onClick={handleCycleAspectRatio}
+                  title="Switch video aspect ratio (9:16 Reels / 1:1 Square / 16:9 YouTube)"
+                  className="px-2 py-1 rounded-full text-[10px] font-mono font-extrabold backdrop-blur-md bg-black/55 hover:bg-black/75 text-white/90 border border-white/15 transition-all active:scale-95 cursor-pointer"
+                >
+                  {config.aspectRatio}
+                </button>
+              )}
+
               {config.aspectRatio === '9:16' && (
                 <button
                   type="button"
@@ -664,14 +748,14 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
                   }`}
                 >
                   <Smartphone className="w-3 h-3" />
-                  <span>Safe Zone</span>
+                  <span className="hidden xs:inline sm:inline">Safe Zone</span>
                 </button>
               )}
 
               <button
                 type="button"
-                onClick={handleSaveInstantCard}
-                title="Save instant HD Ayah Quote Image (PNG) for Stories & Status"
+                onClick={(e) => handleSaveInstantCard(e, false)}
+                title="Save instant 1080p Ayah Quote Card (PNG) for Stories & Status"
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border transition-all cursor-pointer ${
                   justSavedCard
                     ? 'bg-emerald-500 text-white border-emerald-400 shadow-md'
@@ -681,14 +765,24 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
                 {justSavedCard ? (
                   <>
                     <Check className="w-3 h-3 stroke-[3]" />
-                    <span>Saved PNG!</span>
+                    <span>Saved!</span>
                   </>
                 ) : (
                   <>
                     <Camera className="w-3 h-3 text-amber-300" />
-                    <span>Save Card</span>
+                    <span>Card</span>
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => handleSaveInstantCard(e, true)}
+                title="Share Ayah Quote Card directly to WhatsApp, Stories & Apps"
+                className="p-1.5 rounded-full backdrop-blur-md bg-black/55 hover:bg-emerald-600/90 text-white/90 border border-white/15 transition-all active:scale-95 cursor-pointer"
+                aria-label="Share Ayah Quote Card"
+              >
+                <Share2 className="w-3 h-3" />
               </button>
             </div>
 
@@ -743,8 +837,8 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
 
           {/* Mobile Open/Close Customize Drawer Handle (Hidden on lg+ since right panel is always open!) */}
           <div
-            className={`lg:hidden relative w-full flex justify-end -mb-px z-30 pointer-events-none transition-all duration-300 ease-in-out shrink-0 ${
-              isToolsOpen ? '-mt-[188px] sm:-mt-[198px]' : '-mt-8'
+            className={`lg:hidden relative w-full flex justify-end -mb-px z-30 pointer-events-none transition-all duration-200 ease-in-out shrink-0 ${
+              isToolsOpen ? '-mt-8' : '-mt-8'
             }`}
           >
             <button
@@ -902,7 +996,7 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
 
         {/* RIGHT COLUMN (Always Visible on Desktop lg+): Full Studio Customization Workspace */}
         <div className="hidden lg:flex lg:col-span-6 xl:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E1626] shadow-xl p-5 flex-col gap-4 lg:h-[calc(100dvh-6.2rem)] lg:min-h-[600px] lg:max-h-[880px]">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
                 Studio Design &amp; Audio Controls
@@ -911,6 +1005,9 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
                 Pick a 1-tap template or fine-tune backdrop, subtitles, colors &amp; branding
               </p>
             </div>
+            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-200/70 dark:border-slate-700/60">
+              Space: Play • ←/→: Ayah
+            </span>
           </div>
 
           {categoryTabs && (
