@@ -793,11 +793,12 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
               </div>
             )}
 
-            {/* Center Tap-to-Play Affordance Overlay (Shown only when paused) */}
+            {/* Subtle Tap-to-Preview Pill (Bottom-centered so it NEVER obscures Arabic calligraphy) */}
             {!isPlaying && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-13 h-13 rounded-full bg-black/45 group-hover:bg-emerald-500/85 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shadow-xl transition-all duration-200 group-hover:scale-105">
-                  <Play className="w-5 h-5 fill-current ml-0.5" />
+              <div className="absolute bottom-9 lg:bottom-4 inset-x-0 flex justify-center pointer-events-none z-10">
+                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/55 group-hover:bg-emerald-600/90 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold shadow-lg transition-all duration-200 group-hover:scale-105">
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Tap to Preview</span>
                 </div>
               </div>
             )}
@@ -916,10 +917,10 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
                 <div className="flex items-center gap-1 sm:gap-2 flex-1 justify-start">
                   <button
                     onClick={handleCycleSpeed}
-                    className="min-w-[36px] px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-[11px] font-bold font-mono text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200/60 dark:border-slate-700/60 active:scale-95 transition-all cursor-pointer"
+                    className="min-w-[40px] px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-[11px] font-bold font-mono text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200/60 dark:border-slate-700/60 active:scale-95 transition-all cursor-pointer"
                     title="Cycle playback speed"
                   >
-                    {playbackSpeed.toFixed(playbackSpeed % 1 === 0 ? 1 : 2).replace(/0$/, '')}x
+                    {playbackSpeed % 1 === 0 ? `${playbackSpeed.toFixed(1)}x` : `${playbackSpeed}x`}
                   </button>
 
                   <button
@@ -1005,7 +1006,7 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
                 Pick a 1-tap template or fine-tune backdrop, subtitles, colors &amp; branding
               </p>
             </div>
-            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-200/70 dark:border-slate-700/60">
+            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200/70 dark:border-slate-700/60 whitespace-nowrap shrink-0">
               Space: Play • ←/→: Ayah
             </span>
           </div>

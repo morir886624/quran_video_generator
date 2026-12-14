@@ -314,7 +314,7 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
           </div>
 
           {/* Filter Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pt-2.5">
             {(
               [
                 { id: 'all', label: 'All (114)' },
@@ -362,7 +362,7 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
         {!search.trim() && activeFilter === 'all' && (
           <div className="px-4 py-2.5 border-y border-slate-200 dark:border-slate-800/70 bg-slate-50/80 dark:bg-slate-900/40 space-y-2.5">
             {/* Contextual Card + Last Read Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${lastRead ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 onClick={() => {
                   onSelectChapter(
@@ -535,7 +535,7 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
                     {hit.arabicText && (
                       <div
                         dir="rtl"
-                        className="font-quran text-base text-slate-900 dark:text-amber-100 line-clamp-1"
+                        className="font-quran text-right text-base sm:text-lg text-slate-900 dark:text-amber-100 leading-relaxed line-clamp-2"
                       >
                         {hit.arabicText}
                       </div>
@@ -712,7 +712,7 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
                   </div>
                   <div
                     dir="rtl"
-                    className="font-quran text-lg text-slate-900 dark:text-amber-100 line-clamp-1"
+                    className="font-quran text-right text-lg text-slate-900 dark:text-amber-100 line-clamp-1"
                   >
                     {bm.arabicSnippet}
                   </div>
@@ -728,10 +728,12 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
             /* Chapters List */
             <div className="divide-y divide-slate-100 dark:divide-slate-800/50">
               {filteredChapters.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No Surahs matched &ldquo;{search}&rdquo;. Try a Surah name or verse like{' '}
-                  <span className="font-mono font-bold">2:255</span>.
-                </div>
+                verseHits.length === 0 && !isSearchingVerses ? (
+                  <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No Surahs matched &ldquo;{search}&rdquo;. Try a Surah name or verse like{' '}
+                    <span className="font-mono font-bold">2:255</span>.
+                  </div>
+                ) : null
               ) : (
                 filteredChapters.map((chapter) => {
                   const isSelected = chapter.id === currentChapterId;

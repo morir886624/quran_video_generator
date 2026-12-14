@@ -202,53 +202,89 @@ input:focus-visible {
 }
 
 
-/* Tajweed Color Rules (Quran.com styling) */
-.ham_wasl, .slient, .laam_shamsiyah, .madda_hidden {
-  color: #A0A0A0 !important; /* Gray for silent letters */
+/* Tajweed Color Rules (Quran.com v4 class names) */
+.ham_wasl,
+.slnt,
+.slient,
+.laam_shamsiyah,
+.madda_hidden {
+  color: #94A3B8 !important; /* Slate gray for silent letters */
 }
 
-.madda_normal, .madda_necessery, .madda_obligatory {
-  color: #F59E0B !important; /* Orange for elongation (Madd) */
+.madda_normal,
+.madda_necessary,
+.madda_necessery,
+.madda_obligatory {
+  color: #D97706 !important; /* Rich amber-orange for elongation (Madd) */
 }
 
 .madda_permissible {
-  color: #3B82F6 !important; /* Blue for permissible Madd (like the image) */
+  color: #2563EB !important; /* Blue for permissible Madd */
 }
 
-.qalaqah {
-  color: #0284C7 !important; /* Blue for Echo (Qalqalah) */
+.qalaqah,
+.qalqalah {
+  color: #0284C7 !important; /* Sky blue for Echo (Qalqalah) */
 }
 
-.idgham_shafawi, .idgham_with_ghunnah, .idgham_without_ghunnah, .ikhafa_shafawi, .ikhfa {
-  color: #10B981 !important; /* Green for Nasal/Merge (Ghunnah, Ikhfa, Idgham) */
+.idgham_shafawi,
+.idgham_ghunnah,
+.idgham_with_ghunnah,
+.idgham_wo_ghunnah,
+.idgham_without_ghunnah,
+.idgham_mutajanisayn,
+.idgham_mutaqaribayn,
+.ikhafa_shafawi,
+.ikhafa,
+.ikhfa,
+.iqlab {
+  color: #059669 !important; /* Emerald green for Nasal/Merge (Ikhfa, Idgham, Iqlab) */
 }
 
 .ghunnah {
-  color: #F43F5E !important; /* Rose/Red for heavy Ghunnah */
+  color: #E11D48 !important; /* Rose/Red for heavy Ghunnah */
 }
 
-.dark .ham_wasl, .dark .slient, .dark .laam_shamsiyah, .dark .madda_hidden {
-  color: #64748B !important; /* Darker Gray */
+.dark .ham_wasl,
+.dark .slnt,
+.dark .slient,
+.dark .laam_shamsiyah,
+.dark .madda_hidden {
+  color: #64748B !important;
 }
 
-.dark .madda_normal, .dark .madda_necessery, .dark .madda_obligatory {
-  color: #FBBF24 !important; /* Yellow-Orange */
+.dark .madda_normal,
+.dark .madda_necessary,
+.dark .madda_necessery,
+.dark .madda_obligatory {
+  color: #FBBF24 !important;
 }
 
 .dark .madda_permissible {
-  color: #60A5FA !important; /* Light Blue */
+  color: #60A5FA !important;
 }
 
-.dark .qalaqah {
-  color: #38BDF8 !important; /* Cyan */
+.dark .qalaqah,
+.dark .qalqalah {
+  color: #38BDF8 !important;
 }
 
-.dark .idgham_shafawi, .dark .idgham_with_ghunnah, .dark .idgham_without_ghunnah, .dark .ikhafa_shafawi, .dark .ikhfa {
-  color: #34D399 !important; /* Light Green */
+.dark .idgham_shafawi,
+.dark .idgham_ghunnah,
+.dark .idgham_with_ghunnah,
+.dark .idgham_wo_ghunnah,
+.dark .idgham_without_ghunnah,
+.dark .idgham_mutajanisayn,
+.dark .idgham_mutaqaribayn,
+.dark .ikhafa_shafawi,
+.dark .ikhafa,
+.dark .ikhfa,
+.dark .iqlab {
+  color: #34D399 !important;
 }
 
 .dark .ghunnah {
-  color: #FB7185 !important; /* Light Rose */
+  color: #FB7185 !important;
 }
 
 /* Tooltip Styles */

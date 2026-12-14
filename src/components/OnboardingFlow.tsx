@@ -307,7 +307,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               <button
                 type="button"
                 onClick={() => setStartTab('studio')}
-                className={`p-4 rounded-2xl border-2 transition-all flex items-center gap-3.5 cursor-pointer ${
+                className={`p-4 rounded-2xl border-2 transition-all flex items-center gap-3.5 text-left cursor-pointer ${
                   startTab === 'studio'
                     ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 shadow-md shadow-emerald-500/10'
                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131E3A] hover:border-slate-300 dark:hover:border-slate-700'
@@ -349,7 +349,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               <button
                 type="button"
                 onClick={() => setStartTab('reader')}
-                className={`p-4 rounded-2xl border-2 transition-all flex items-center gap-3.5 cursor-pointer ${
+                className={`p-4 rounded-2xl border-2 transition-all flex items-center gap-3.5 text-left cursor-pointer ${
                   startTab === 'reader'
                     ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 shadow-md shadow-emerald-500/10'
                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131E3A] hover:border-slate-300 dark:hover:border-slate-700'
@@ -468,6 +468,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               <div className="flex flex-wrap gap-1.5">
                 {POPULAR_TRANSLATIONS.map((tr) => {
                   const isSel = selectedTranslation.id === tr.id;
+                  const shortEdition =
+                    tr.name === 'Saheeh International'
+                      ? 'Saheeh Intl'
+                      : tr.name === 'Tafhim commentary'
+                      ? 'Tafhim'
+                      : tr.name === 'Muhammad Hamidullah'
+                      ? 'Hamidullah'
+                      : tr.name === 'Muhammad Isa Garcia'
+                      ? 'Isa Garcia'
+                      : tr.name;
                   return (
                     <button
                       key={tr.id}
@@ -479,7 +489,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                           : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/40'
                       }`}
                     >
-                      {tr.language} • {tr.name.split(' ')[0]}
+                      {tr.language} • {shortEdition}
                     </button>
                   );
                 })}

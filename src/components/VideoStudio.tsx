@@ -1862,7 +1862,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
                   Verse Card Frame
                 </span>
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                   {[
                     { id: 'none', label: 'Transparent' },
                     { id: 'light-glass', label: 'Light Glass' },
@@ -1900,7 +1900,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
                   Color Grading Filter
                 </span>
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                   {[
                     { val: 'none', label: 'Original' },
                     { val: 'contrast(120%) saturate(110%) brightness(90%)', label: 'Cinematic' },

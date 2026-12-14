@@ -19,18 +19,16 @@ export function cleanTranslationText(text: string): string {
 }
 
 /**
- * Safely renders Tajweed HTML from Quran.com (preserving only <tajweed class="..."> spans
- * while removing verse-end markers or unsafe tags).
+ * Safely renders Tajweed HTML from Quran.com (handling both unquoted and quoted class
+ * attributes, e.g. <tajweed class=ham_wasl> and <span class=end>١</span>).
  */
 export function sanitizeTajweedHtml(html: string): string {
   if (!html) return '';
-  // Replace <tajweed class="foo">...</tajweed> with <span class="foo">...</span>
-  // and strip <span class="end">...</span> since we render our own Ayah number symbol
   return html
-    .replace(/<span[^>]*class=["'][^"']*end[^"']*["'][^>]*>.*?<\/span>/gi, '')
+    .replace(/<span\s+class=(?:["'][^"']*\bend\b[^"']*["']|end)\b[^>]*>[\s\S]*?<\/span>/gi, '')
     .replace(
-      /<tajweed\s+class=["']([a-z0-9_\-\s]+)["']>/gi,
-      '<span class="$1">'
+      /<tajweed\s+class=(?:["']([a-z0-9_\-\s]+)["']|([a-z0-9_\-]+))[^>]*>/gi,
+      (_match, quoted, unquoted) => `<span class="${(quoted || unquoted || '').trim()}">`
     )
     .replace(/<\/tajweed>/gi, '</span>')
     .replace(/<(?!\/?span(?:\s+class="[a-z0-9_\-\s]+")?>)[^>]+>/gi, '')

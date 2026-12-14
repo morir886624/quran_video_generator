@@ -2150,7 +2150,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
                 {/* Arabic Calligraphy Verse Text */}
                 <div
-                  className={`text-right font-semibold leading-[2.2] sm:leading-[2.4] tracking-wide mb-4 select-text flex flex-wrap flex-row-reverse ${
+                  className={`text-right font-semibold leading-[2.2] sm:leading-[2.4] tracking-wide mb-4 select-text ${
+                    showWordByWord ? 'flex flex-wrap items-start justify-start' : 'block'
+                  } ${
                     !preferences?.useCustomColors ? 'text-slate-900 dark:text-white' : ''
                   }`}
                   style={{
@@ -2200,7 +2202,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         >
                           <span className="leading-[1.8]">
                             {scriptType === 'text_uthmani_tajweed' ? (
-                              <span dangerouslySetInnerHTML={{ __html: wordText }} />
+                              <span
+                                dangerouslySetInnerHTML={{
+                                  __html: sanitizeTajweedHtml(wordText),
+                                }}
+                              />
                             ) : (
                               <span>{wordText}</span>
                             )}
