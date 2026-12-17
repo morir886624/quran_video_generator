@@ -42,6 +42,8 @@ import {
   Wand2,
   Languages,
   Shuffle,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { isAyahAudioCached, downloadVerseKeysAudio } from '@/lib/audio-cache';
 import { saveVideoConfig, clearSavedVideoConfig } from '@/lib/video-config-storage';
@@ -107,6 +109,70 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   onViewInCreations,
   onExportComplete,
 }) => {
+  // Multi-step Undo / Redo history for fearless studio experimenting
+  const [undoStack, setUndoStack] = useState<VideoConfig[]>([]);
+  const [redoStack, setRedoStack] = useState<VideoConfig[]>([]);
+  const configRef = useRef<VideoConfig>(config);
+  React.useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
+  const applyConfig = React.useCallback(
+    (updates: Partial<VideoConfig>) => {
+      setUndoStack((prev) => [...prev.slice(-24), configRef.current]);
+      setRedoStack([]);
+      onChangeConfig(updates);
+    },
+    [onChangeConfig]
+  );
+
+  const handleUndo = React.useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const previous = prev[prev.length - 1];
+      setRedoStack((r) => [...r.slice(-24), configRef.current]);
+      onChangeConfig(previous);
+      return prev.slice(0, -1);
+    });
+  }, [onChangeConfig]);
+
+  const handleRedo = React.useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      setUndoStack((u) => [...u.slice(-24), configRef.current]);
+      onChangeConfig(next);
+      return prev.slice(0, -1);
+    });
+  }, [onChangeConfig]);
+
+  // Keyboard shortcuts: Ctrl/Cmd+Z for Undo, Ctrl/Cmd+Shift+Z or Ctrl+Y for Redo
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (
+        (e.metaKey || e.ctrlKey) &&
+        ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y')
+      ) {
+        if (redoStack.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undoStack.length, redoStack.length, handleUndo, handleRedo]);
+
   // Main Tabs: 'templates' | 'background' | 'typography' | 'color' | 'more'
   const [activeTab, setActiveTab] = useState<
     'templates' | 'background' | 'typography' | 'color' | 'more'
@@ -207,7 +273,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   // Reset adjustments to defaults and clear persisted preferences
   const handleResetDefaults = () => {
     clearSavedVideoConfig();
-    onChangeConfig({
+    applyConfig({
       ...DEFAULT_VIDEO_CONFIG,
       customMediaUrl: null,
       customMediaType: null,
@@ -1017,8 +1083,33 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
         audioUrls={audioUrls}
         chapter={chapter}
         config={config}
-        onChangeConfig={onChangeConfig}
+        onChangeConfig={applyConfig}
         isModalOpen={isReciterModalOpen || isExportModalOpen || isProjectsModalOpen || !!pendingVideoInterval}
+        studioHeaderActions={
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              aria-label="Undo last style change"
+              title="Undo (Ctrl+Z)"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold border border-slate-200/80 dark:border-slate-700 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Undo</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoStack.length === 0}
+              aria-label="Redo style change"
+              title="Redo (Ctrl+Y)"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        }
         topBar={
           <div className="flex items-center justify-between gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white/95 dark:bg-[#0E1626] border-b border-slate-200/90 dark:border-slate-800/80 transition-colors z-20">
             {/* Range of Ayahs Selector (Left) */}
@@ -1093,7 +1184,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 <button
                   key={tpl.id}
                   type="button"
-                  onClick={() => onChangeConfig(tpl.configUpdates)}
+                  onClick={() => applyConfig(tpl.configUpdates)}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border transition-all cursor-pointer ${
                     isTplActive
                       ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300'
@@ -1270,7 +1361,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <button
                     key={tpl.id}
                     type="button"
-                    onClick={() => onChangeConfig(tpl.configUpdates)}
+                    onClick={() => applyConfig(tpl.configUpdates)}
                     style={{ background: tpl.previewGradient }}
                     className={`relative p-3 rounded-2xl border text-left transition-all overflow-hidden cursor-pointer flex flex-col justify-between h-[82px] ${
                       isSelected
@@ -1567,7 +1658,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                     <button
                       key={`${th.id}-${index}`}
                       onClick={() =>
-                        onChangeConfig({
+                        applyConfig({
                           backgroundPreset: th.id,
                           particleType: th.particleType,
                           enableParticles: true,
@@ -1767,94 +1858,81 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 </div>
               </div>
 
-              {/* Primary Subtitle under Arabic */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                  <span>Primary Subtitle (Under Arabic)</span>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Main</span>
-                </label>
-                <select
-                  value={
-                    !config.showTranslation && !config.showPersianTafsir
-                      ? 'none'
-                      : config.persianTafsirPosition === 'above' && config.showPersianTafsir
-                      ? config.persianTafsirEdition
-                      : config.showTranslation
-                      ? 'translation-main'
-                      : config.showPersianTafsir
-                      ? config.persianTafsirEdition
-                      : 'none'
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === 'none') {
-                      onChangeConfig({ showTranslation: false, showPersianTafsir: false });
-                    } else if (val === 'translation-main') {
-                      onChangeConfig({
-                        showTranslation: true,
-                        persianTafsirPosition: 'under',
-                      });
-                    } else if (val === 'persian-mokhtasar' || val === 'fr-tafsir-as-saadi') {
-                      onChangeConfig({
-                        showPersianTafsir: true,
-                        persianTafsirEdition: val,
-                        persianTafsirPosition: 'above',
-                      });
-                    }
-                  }}
-                  className="w-full text-xs font-semibold rounded-xl bg-white dark:bg-[#0B1325] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs"
+              {/* Main Translation Toggle + Language Row */}
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-[#0B1325] border border-slate-200 dark:border-slate-700/80">
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                    {selectedTranslationName}
+                  </span>
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block">
+                    Primary subtitle under Arabic verse
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyConfig({ showTranslation: !config.showTranslation })}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer shrink-0 ${
+                    config.showTranslation
+                      ? 'bg-emerald-500/15 border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
+                  }`}
                 >
-                  <option value="translation-main">Primary Translation ({selectedTranslationName})</option>
-                  <option value="persian-mokhtasar">Persian (Tafsir-e-Mokhtasar)</option>
-                  <option value="fr-tafsir-as-saadi">Persian (Tafsir As-Sa&apos;di)</option>
-                  <option value="none">None (Arabic Only)</option>
-                </select>
+                  {config.showTranslation ? 'Shown' : 'Hidden'}
+                </button>
               </div>
 
-              {/* Optional Secondary Subtitle */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                  <span>Optional 2nd Subtitle / Tafsir</span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">Extra</span>
-                </label>
-                <select
-                  value={
-                    config.persianTafsirPosition === 'above'
-                      ? config.showTranslation
-                        ? 'translation-main'
-                        : 'none'
-                      : config.showPersianTafsir
-                      ? config.persianTafsirEdition
-                      : 'none'
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === 'none') {
-                      if (config.persianTafsirPosition === 'above') {
-                        onChangeConfig({ showTranslation: false });
-                      } else {
-                        onChangeConfig({ showPersianTafsir: false });
+              {/* Progressive Disclosure: Optional 2nd Subtitle (Persian Tafsir) */}
+              <div className="rounded-xl bg-white/80 dark:bg-[#0B1325]/80 border border-slate-200/80 dark:border-slate-700/60 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 block">
+                      Optional 2nd Subtitle (Persian Tafsir)
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                      Add bilingual Tafsir beneath or above translation
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => applyConfig({ showPersianTafsir: !config.showPersianTafsir })}
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-all cursor-pointer shrink-0 ${
+                      config.showPersianTafsir
+                        ? 'bg-amber-500/15 border-amber-500 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    {config.showPersianTafsir ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                {config.showPersianTafsir && (
+                  <div className="grid grid-cols-2 gap-2 pt-1 animate-in fade-in duration-150">
+                    <select
+                      value={config.persianTafsirEdition}
+                      onChange={(e) =>
+                        applyConfig({
+                          persianTafsirEdition: e.target.value as VideoConfig['persianTafsirEdition'],
+                        })
                       }
-                    } else if (val === 'translation-main') {
-                      onChangeConfig({
-                        showTranslation: true,
-                        persianTafsirPosition: 'above',
-                      });
-                    } else if (val === 'persian-mokhtasar' || val === 'fr-tafsir-as-saadi') {
-                      onChangeConfig({
-                        showPersianTafsir: true,
-                        persianTafsirEdition: val,
-                        persianTafsirPosition: 'under',
-                      });
-                    }
-                  }}
-                  className="w-full text-xs font-semibold rounded-xl bg-white dark:bg-[#0B1325] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-2xs"
-                >
-                  <option value="none">None (Single Subtitle)</option>
-                  <option value="persian-mokhtasar">Persian (Tafsir-e-Mokhtasar)</option>
-                  <option value="fr-tafsir-as-saadi">Persian (Tafsir As-Sa&apos;di)</option>
-                  <option value="translation-main">Primary Translation ({selectedTranslationName})</option>
-                </select>
+                      className="w-full text-[11px] font-semibold rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                    >
+                      <option value="persian-mokhtasar">Tafsir-e-Mokhtasar</option>
+                      <option value="fr-tafsir-as-saadi">Tafsir As-Sa&apos;di</option>
+                    </select>
+                    <select
+                      value={config.persianTafsirPosition}
+                      onChange={(e) =>
+                        applyConfig({
+                          persianTafsirPosition: e.target.value as VideoConfig['persianTafsirPosition'],
+                        })
+                      }
+                      className="w-full text-[11px] font-semibold rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                    >
+                      <option value="under">Below Translation</option>
+                      <option value="above">Above Translation</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
               {/* 1-Tap Text Card Style Chips */}
@@ -1877,7 +1955,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                         key={cardOpt.id}
                         type="button"
                         onClick={() =>
-                          onChangeConfig({
+                          applyConfig({
                             cardBackgroundPreset: cardOpt.id,
                             overlayOpacity: 0.48,
                           })
@@ -1914,7 +1992,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                       <button
                         key={flt.label}
                         type="button"
-                        onClick={() => onChangeConfig({ videoFilter: flt.val })}
+                        onClick={() => applyConfig({ videoFilter: flt.val })}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all cursor-pointer ${
                           isActive
                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
@@ -2125,9 +2203,9 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <button
                     key={c.value}
                     onClick={() => {
-                      if (colorTarget === 'arabic') onChangeConfig({ arabicTextColor: c.value });
-                      else if (colorTarget === 'translation') onChangeConfig({ translationTextColor: c.value });
-                      else onChangeConfig({ badgeTextColor: c.value, surahTitleColor: c.value, progressBarColor: c.value });
+                      if (colorTarget === 'arabic') applyConfig({ arabicTextColor: c.value });
+                      else if (colorTarget === 'translation') applyConfig({ translationTextColor: c.value });
+                      else applyConfig({ badgeTextColor: c.value, surahTitleColor: c.value, progressBarColor: c.value });
                     }}
                     className={`flex flex-col items-center p-1.5 rounded-xl border min-w-[50px] text-center transition-all shrink-0 ${
                       isSelected
@@ -2302,7 +2380,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   maxLength={42}
                   value={config.watermarkText ?? ''}
                   onChange={(e) => onChangeConfig({ watermarkText: e.target.value })}
-                  placeholder="@YourChannel • Powered by Quran.com"
+                  placeholder="@YourChannel • Quran Video Studio"
                   className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
                 />
               )}
@@ -2370,6 +2448,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
         chapterAudioMap={chapterAudioMap}
         chapter={chapter}
         config={config}
+        onChangeConfig={applyConfig}
         reciter={currentReciter}
         selectedTranslationId={selectedTranslationId}
         onViewInCreations={onViewInCreations}

@@ -31,6 +31,8 @@ import {
   Layers,
   Bookmark,
   Target,
+  Scroll,
+  Download,
 } from 'lucide-react';
 import {
   getStorageUsageSummary,
@@ -46,6 +48,8 @@ import {
   loadAndTouchDailyStreak,
   updateDailyGoal,
   getLastSevenDaysActivity,
+  getDailyGoalProgress,
+  getCanonicalAppOrigin,
 } from '@/lib/user-engagement';
 import { useBackButton } from '@/lib/back-button';
 
@@ -89,12 +93,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     ? { ...localStats, ...engagementStats, dailyGoal: localStats.dailyGoal || engagementStats.dailyGoal }
     : localStats;
   const weekDays = getLastSevenDaysActivity(stats.activeDates);
+  const dailyGoalProgress = getDailyGoalProgress(stats);
+
+  // Progressive Web App (PWA) install prompt state (web only)
+  const [installPromptEvent, setInstallPromptEvent] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        }
+      );
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!installPromptEvent) return;
+    try {
+      await installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice;
+      if (choice.outcome === 'accepted') {
+        setInstallPromptEvent(null);
+        showToast({ message: 'Quran Video Studio installed to your device!', type: 'success' });
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   // Modal visibility states
   const [activeModal, setActiveModal] = useState<
     'rate' | 'help' | 'privacy' | 'terms' | 'contact' | 'storage' | null
   >(null);
 
   useBackButton(activeModal !== null, () => setActiveModal(null), 25);
+
+  useEffect(() => {
+    if (activeModal === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveModal(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal]);
 
   const handleSelectDailyGoal = (goal: DailyGoalId) => {
     const updated = updateDailyGoal(goal);
@@ -173,10 +222,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleInviteFriends = async () => {
-    const shareUrl =
-      typeof window !== 'undefined' ? window.location.origin : 'https://quran.com';
+    const shareUrl = getCanonicalAppOrigin();
     const shareMessage =
-      'Create stunning 9:16 Quran Reels, Shorts & Quote Cards or read with word-by-word meanings & gapless Qaris — 100% free on Quran Video Studio!';
+      'Create stunning 9:16 Quran Reels, Shorts & Quote Cards or read with color-coded Tajweed, word-by-word meanings & gapless Qaris — 100% free on Quran Video Studio!';
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
@@ -290,11 +338,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            {/* Gentle Daily Micro-Goal Picker */}
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-100">
-                <Target className="w-3.5 h-3.5 text-amber-300" />
-                <span>Daily Micro-Goal</span>
+            {/* Gentle Daily Micro-Goal Picker & Live Progress */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-100">
+                <span className="flex items-center gap-1.5">
+                  <Target className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Daily Micro-Goal</span>
+                </span>
+                <span className="text-[10.5px] font-extrabold text-amber-200">
+                  {dailyGoalProgress.isComplete
+                    ? 'Completed today ✓'
+                    : `${dailyGoalProgress.current} / ${dailyGoalProgress.target} ${dailyGoalProgress.unit} today`}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-300 transition-all duration-500"
+                  style={{ width: `${Math.max(dailyGoalProgress.percent, dailyGoalProgress.current > 0 ? 12 : 4)}%` }}
+                />
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
@@ -500,13 +561,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onUpdatePreferences({ showWordByWord: !preferences.showWordByWord })
                 }
                 aria-label="Toggle word by word meanings"
-                className={`w-12 h-7 rounded-full transition-colors relative cursor-pointer ${
+                className={`w-12 h-7 rounded-full transition-colors relative cursor-pointer shrink-0 ${
                   preferences.showWordByWord ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
               >
                 <div
                   className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-1 shadow-sm ${
                     preferences.showWordByWord ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+
+            {/* Warm Mushaf Paper Mode */}
+            <div className="flex items-center justify-between px-4 py-3.5">
+              <div className="flex items-center gap-3.5">
+                <Scroll className="w-5 h-5 text-amber-600 dark:text-amber-400 stroke-[1.75]" />
+                <div>
+                  <span className="text-[15px] font-medium text-slate-900 dark:text-white block">
+                    Warm Mushaf Paper
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    Soft sepia parchment verse cards for gentle eye comfort
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdatePreferences({ warmPaperMode: !preferences.warmPaperMode })
+                }
+                aria-label="Toggle warm Mushaf paper mode"
+                className={`w-12 h-7 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+                  preferences.warmPaperMode ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-1 shadow-sm ${
+                    preferences.warmPaperMode ? 'left-6' : 'left-1'
                   }`}
                 />
               </button>
@@ -574,6 +668,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-transform group-hover:translate-x-0.5" />
             </button>
+
+            {installPromptEvent && (
+              <>
+                <div className="border-t border-slate-200/70 dark:border-slate-800/80 ml-12 mr-3" />
+                <button
+                  type="button"
+                  onClick={handleInstallPwa}
+                  className="w-full flex items-center justify-between px-4 py-3.5 bg-emerald-50/70 hover:bg-emerald-50 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 transition-colors text-left group cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <Download className="w-5 h-5 text-emerald-600 dark:text-emerald-400 stroke-[1.75]" />
+                    <div>
+                      <span className="text-[15px] font-bold text-emerald-800 dark:text-emerald-300 block">
+                        Install App on Device
+                      </span>
+                      <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block">
+                        Faster launch, full-screen Studio &amp; offline access
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              </>
+            )}
 
             {onReplayOnboarding && (
               <>
@@ -697,8 +815,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* MODAL 1: RATE US                                                      */}
       {/* ===================================================================== */}
       {activeModal === 'rate' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rate Quran Video Studio"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl relative"
+          >
             <button
               onClick={() => setActiveModal(null)}
               className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-full transition-colors"
@@ -753,8 +880,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* MODAL 2: HELP CENTER & GUIDES                                         */}
       {/* ===================================================================== */}
       {activeModal === 'help' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-md max-h-[85vh] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col shadow-2xl relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Help Center and Guides"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85vh] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col shadow-2xl relative"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                 <HelpCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -833,8 +969,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* MODAL 3: PRIVACY POLICY                                               */}
       {/* ===================================================================== */}
       {activeModal === 'privacy' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-md max-h-[85vh] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col shadow-2xl relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Privacy Policy"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85vh] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col shadow-2xl relative"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                 <Shield className="w-5 h-5 text-blue-600 dark:text-blue-400" />
@@ -897,8 +1042,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* MODAL 4: TERMS OF USE                                                 */}
       {/* ===================================================================== */}
       {activeModal === 'terms' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-md max-h-[85vh] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col shadow-2xl relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Terms of Use"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85vh] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col shadow-2xl relative"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                 <FileText className="w-5 h-5 text-purple-600 dark:text-purple-400" />
@@ -949,8 +1103,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* MODAL 5: CONTACT US                                                   */}
       {/* ===================================================================== */}
       {activeModal === 'contact' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Contact and Support"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl relative"
+          >
             <button
               onClick={() => setActiveModal(null)}
               className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-full transition-colors"
@@ -998,8 +1161,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* MODAL 6: STORAGE MANAGEMENT                                           */}
       {/* ===================================================================== */}
       {activeModal === 'storage' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Offline Storage Management"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl relative"
+          >
             <button
               onClick={() => setActiveModal(null)}
               className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-full transition-colors"

@@ -107,6 +107,9 @@ export interface UserEngagementStats {
   cardsSaved: number;
   ayahsListened: number;
   dailyGoal?: DailyGoalId;
+  todayDate?: string | null;
+  todayAyahsCount?: number;
+  todayCreationsCount?: number;
 }
 
 const DEFAULT_STATS: UserEngagementStats = {
@@ -119,7 +122,52 @@ const DEFAULT_STATS: UserEngagementStats = {
   cardsSaved: 0,
   ayahsListened: 0,
   dailyGoal: 'steady',
+  todayDate: null,
+  todayAyahsCount: 0,
+  todayCreationsCount: 0,
 };
+
+export interface DailyGoalProgress {
+  goalId: DailyGoalId;
+  label: string;
+  current: number;
+  target: number;
+  unit: string;
+  percent: number;
+  isComplete: boolean;
+}
+
+export function getDailyGoalProgress(stats?: UserEngagementStats): DailyGoalProgress {
+  const goalId: DailyGoalId = stats?.dailyGoal || 'steady';
+  const todayKey = getLocalDateKey();
+  const isSameDay = stats?.todayDate === todayKey;
+
+  if (goalId === 'creator') {
+    const current = isSameDay ? stats?.todayCreationsCount || 0 : 0;
+    const target = 1;
+    return {
+      goalId,
+      label: 'Daily Creator Goal',
+      current,
+      target,
+      unit: current === 1 ? 'creation' : 'creations',
+      percent: Math.min(100, Math.round((current / target) * 100)),
+      isComplete: current >= target,
+    };
+  }
+
+  const target = goalId === 'light' ? 3 : 10;
+  const current = isSameDay ? stats?.todayAyahsCount || 0 : 0;
+  return {
+    goalId,
+    label: goalId === 'light' ? 'Gentle Daily Goal' : 'Steady Daily Goal',
+    current,
+    target,
+    unit: 'Ayahs',
+    percent: Math.min(100, Math.round((current / target) * 100)),
+    isComplete: current >= target,
+  };
+}
 
 const FAVORITE_RECITERS_KEY = 'quran_favorite_reciters_v1';
 
@@ -212,10 +260,14 @@ export function loadAndTouchDailyStreak(): UserEngagementStats {
     const prevDates = Array.isArray(prev.activeDates) ? prev.activeDates : [];
 
     if (prev.lastActiveDate === todayKey) {
-      if (!prevDates.includes(todayKey)) {
+      const needsDateReset = prev.todayDate !== todayKey;
+      if (!prevDates.includes(todayKey) || needsDateReset) {
         const patched: UserEngagementStats = {
           ...prev,
-          activeDates: [...prevDates, todayKey].slice(-30),
+          activeDates: Array.from(new Set([...prevDates, todayKey])).slice(-30),
+          todayDate: todayKey,
+          todayAyahsCount: needsDateReset ? 0 : prev.todayAyahsCount || 0,
+          todayCreationsCount: needsDateReset ? 0 : prev.todayCreationsCount || 0,
         };
         localStorage.setItem(ENGAGEMENT_KEY, JSON.stringify(patched));
         return patched;
@@ -242,6 +294,9 @@ export function loadAndTouchDailyStreak(): UserEngagementStats {
       lastActiveDate: todayKey,
       activeDates: nextDates,
       totalActiveDays: prev.lastActiveDate ? (prev.totalActiveDays || 1) + 1 : 1,
+      todayDate: todayKey,
+      todayAyahsCount: 0,
+      todayCreationsCount: 0,
     };
 
     localStorage.setItem(ENGAGEMENT_KEY, JSON.stringify(updated));
@@ -256,13 +311,25 @@ export function incrementEngagementMetric(
   amount = 1
 ): UserEngagementStats {
   const current = loadAndTouchDailyStreak();
+  const todayKey = getLocalDateKey();
+  const isSameDay = current.todayDate === todayKey;
+  const prevTodayAyahs = isSameDay ? current.todayAyahsCount || 0 : 0;
+  const prevTodayCreations = isSameDay ? current.todayCreationsCount || 0 : 0;
+
   const updated: UserEngagementStats = {
     ...current,
     [field]: (current[field] || 0) + amount,
+    todayDate: todayKey,
+    todayAyahsCount: field === 'ayahsListened' ? prevTodayAyahs + amount : prevTodayAyahs,
+    todayCreationsCount:
+      field === 'videosExported' || field === 'cardsSaved'
+        ? prevTodayCreations + amount
+        : prevTodayCreations,
   };
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(ENGAGEMENT_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('quran-engagement-updated', { detail: updated }));
     } catch {
       // ignore
     }
@@ -665,26 +732,35 @@ export const QUICK_START_REEL_RECIPES: QuickStartReelRecipe[] = [
 // 7. SHAREABLE DEEP-LINK BUILDER (VIRAL GROWTH LOOP)
 // ============================================================================
 
+export function getCanonicalAppOrigin(): string {
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    !window.location.origin.startsWith('capacitor://') &&
+    !window.location.origin.startsWith('file://') &&
+    !window.location.origin.includes('localhost')
+  ) {
+    return window.location.origin;
+  }
+  return (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (typeof window !== 'undefined' &&
+    window.location?.origin &&
+    !window.location.origin.startsWith('capacitor://') &&
+    !window.location.origin.startsWith('file://')
+      ? window.location.origin
+      : 'https://quranvideostudio.app')
+  );
+}
+
 export function buildShareableVerseUrl(params: {
   surahId: number;
   startAyah?: number;
   endAyah?: number;
   tab?: 'reader' | 'studio';
+  templateId?: string;
 }): string {
-  const origin =
-    typeof window !== 'undefined' &&
-    window.location?.origin &&
-    !window.location.origin.startsWith('capacitor://') &&
-    !window.location.origin.startsWith('file://')
-      ? window.location.origin
-      : 'https://quran.com';
-
-  if (origin === 'https://quran.com') {
-    return params.startAyah
-      ? `https://quran.com/${params.surahId}/${params.startAyah}`
-      : `https://quran.com/${params.surahId}`;
-  }
-
+  const origin = getCanonicalAppOrigin().replace(/\/+$/, '');
   const sp = new URLSearchParams();
   sp.set('surah', String(params.surahId));
   if (params.startAyah) sp.set('ayah', String(params.startAyah));
@@ -692,7 +768,29 @@ export function buildShareableVerseUrl(params: {
     sp.set('end', String(params.endAyah));
   }
   if (params.tab) sp.set('tab', params.tab);
+  if (params.templateId) sp.set('tpl', params.templateId);
   return `${origin}/?${sp.toString()}`;
+}
+
+export function parseAyahRangeString(rangeStr?: string): {
+  startAyah?: number;
+  endAyah?: number;
+} {
+  if (!rangeStr) return {};
+  const nums = rangeStr.match(/\d+/g);
+  if (!nums || nums.length === 0) return {};
+  const startAyah = parseInt(nums[0], 10);
+  const endAyah = nums.length > 1 ? parseInt(nums[1], 10) : startAyah;
+  if (Number.isNaN(startAyah)) return {};
+  return {
+    startAyah,
+    endAyah: Number.isNaN(endAyah) ? startAyah : endAyah,
+  };
+}
+
+export function isRtlText(text?: string | null): boolean {
+  if (!text) return false;
+  return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
 }
 
 // ============================================================================

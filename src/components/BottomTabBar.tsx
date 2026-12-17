@@ -67,7 +67,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
               </span>
             )}
           </div>
-          <span className="text-[10px] tracking-tight">Create</span>
+          <span className="text-[10px] tracking-tight">Studio</span>
         </button>
 
         {/* 3. Creations Page */}
@@ -112,7 +112,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
           >
             <Settings className="w-5 h-5" />
           </div>
-          <span className="text-[10px] tracking-tight">Settings</span>
+          <span className="text-[10px] tracking-tight">Profile</span>
         </button>
       </div>
     </nav>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Chapter, Verse } from '@/types/quran';
 import {
   isAyahEndingWithWaqfLa,
@@ -76,6 +76,15 @@ export const AyahSelectionModal: React.FC<AyahSelectionModalProps> = ({
     );
   }, [verses, selectedVerseKeys]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !chapter) return null;
 
   const activeStart = selectedBounds.start;
@@ -134,7 +143,12 @@ export const AyahSelectionModal: React.FC<AyahSelectionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Select Passage for Video"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
+    >
       <div className="absolute inset-0 bg-slate-900/65 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full sm:max-w-md bg-white dark:bg-[#0B1120] sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col max-h-[88vh] sm:max-h-[90vh] overflow-hidden border border-slate-200/60 dark:border-slate-800/70 animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-4 duration-300">
         {/* Header */}

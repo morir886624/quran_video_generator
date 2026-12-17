@@ -12,7 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { saveVideoToDevice, shareVideo } from '@/lib/video-recorder';
-import { buildShareableVerseUrl } from '@/lib/user-engagement';
+import { buildShareableVerseUrl, parseAyahRangeString } from '@/lib/user-engagement';
 import { useBackButton } from '@/lib/back-button';
 
 interface ShareModalProps {
@@ -93,8 +93,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   if (!isOpen) return null;
 
+  const parsedRange = parseAyahRangeString(ayahRange);
   const deepLinkUrl = buildShareableVerseUrl({
     surahId: surahId || 1,
+    startAyah: parsedRange.startAyah,
+    endAyah: parsedRange.endAyah,
     tab: 'studio',
   });
 
@@ -164,6 +167,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Share Quran Video"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
       onClick={onClose}
     >

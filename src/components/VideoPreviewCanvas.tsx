@@ -65,6 +65,7 @@ interface VideoPreviewCanvasProps {
   topBar?: React.ReactNode;
   quickStrip?: React.ReactNode;
   categoryTabs?: React.ReactNode;
+  studioHeaderActions?: React.ReactNode;
   children?: React.ReactNode;
   isModalOpen?: boolean;
 }
@@ -79,6 +80,7 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
   topBar,
   quickStrip,
   categoryTabs,
+  studioHeaderActions,
   children,
   isModalOpen = false,
 }) => {
@@ -748,7 +750,7 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
                   }`}
                 >
                   <Smartphone className="w-3 h-3" />
-                  <span className="hidden xs:inline sm:inline">Safe Zone</span>
+                  <span className="hidden sm:inline">Safe Zone</span>
                 </button>
               )}
 
@@ -786,9 +788,9 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
               </button>
             </div>
 
-            {/* Active Ayah Counter Pill (Top Left of Canvas) */}
+            {/* Active Ayah Counter Pill (Bottom Left so it never collides with top utility pills on mobile) */}
             {verses.length > 1 && (
-              <div className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[10px] font-mono font-bold text-white/90 pointer-events-none">
+              <div className="absolute bottom-10 lg:bottom-3 left-2.5 z-20 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[10px] font-mono font-bold text-white/90 pointer-events-none">
                 Ayah {currentVerse?.verse_number || 1} ({currentAyahIndex + 1}/{verses.length})
               </div>
             )}
@@ -874,6 +876,14 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
             )}
 
             {/* Mobile Expanded Drawer Tools */}
+            {isToolsOpen && studioHeaderActions && (
+              <div className="lg:hidden flex items-center justify-between gap-2 pb-1">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  Style Controls
+                </span>
+                {studioHeaderActions}
+              </div>
+            )}
             {isToolsOpen && categoryTabs && (
               <div className="lg:hidden shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 pb-1.5">
                 {categoryTabs}
@@ -997,18 +1007,21 @@ export const VideoPreviewCanvas: React.FC<VideoPreviewCanvasProps> = ({
 
         {/* RIGHT COLUMN (Always Visible on Desktop lg+): Full Studio Customization Workspace */}
         <div className="hidden lg:flex lg:col-span-6 xl:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E1626] shadow-xl p-5 flex-col gap-4 lg:h-[calc(100dvh-6.2rem)] lg:min-h-[600px] lg:max-h-[880px]">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
                 Studio Design &amp; Audio Controls
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 Pick a 1-tap template or fine-tune backdrop, subtitles, colors &amp; branding
               </p>
             </div>
-            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200/70 dark:border-slate-700/60 whitespace-nowrap shrink-0">
-              Space: Play • ←/→: Ayah
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {studioHeaderActions}
+              <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200/70 dark:border-slate-700/60 whitespace-nowrap shrink-0">
+                Space: Play • ←/→: Ayah
+              </span>
+            </div>
           </div>
 
           {categoryTabs && (

@@ -291,3 +291,25 @@ input:focus-visible {
 .group:hover .group-hover\:visible {
   visibility: visible;
 }
+
+/* Warm Mushaf Paper Reading Surface */
+.mushaf-warm-card {
+  background-color: #FBF7EE;
+  border-color: #E7DEC9;
+}
+.dark .mushaf-warm-card {
+  background-color: #161A26;
+  border-color: #2A261F;
+}
+
+/* Respect OS reduced-motion accessibility setting */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -17,7 +17,7 @@ import {
   Palette,
 } from 'lucide-react';
 import { QuranLogo } from './QuranLogo';
-import { Reciter } from '@/types/quran';
+import { ArabicScriptType, Reciter } from '@/types/quran';
 import { POPULAR_RECITERS, getReciterPreviewUrl } from '@/lib/constants';
 import { POPULAR_TRANSLATIONS } from '@/lib/preferences';
 import { VIRAL_STUDIO_TEMPLATES } from '@/lib/user-engagement';
@@ -28,6 +28,8 @@ export interface OnboardingSetupSelection {
   translationId: number;
   translationName: string;
   templateId: string;
+  arabicScriptType?: ArabicScriptType;
+  warmPaperMode?: boolean;
 }
 
 interface OnboardingFlowProps {
@@ -71,6 +73,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     );
   });
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('tiktok-glass');
+  const [selectedScriptType, setSelectedScriptType] = useState<ArabicScriptType>(
+    'text_uthmani_tajweed'
+  );
+  const [selectedWarmPaper, setSelectedWarmPaper] = useState<boolean>(false);
 
   const [playingReciterId, setPlayingReciterId] = useState<number | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -128,6 +134,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       translationId: selectedTranslation.id,
       translationName: selectedTranslation.name,
       templateId: selectedTemplateId,
+      arabicScriptType: selectedScriptType,
+      warmPaperMode: selectedWarmPaper,
     });
     onComplete();
   }, [
@@ -137,6 +145,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     selectedReciter,
     selectedTranslation,
     selectedTemplateId,
+    selectedScriptType,
+    selectedWarmPaper,
     onComplete,
   ]);
 
@@ -499,9 +509,154 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         )}
 
         {/* =================================================================
-            STEP 2: PICK A 1-TAP VIRAL STYLE & READY TO LAUNCH
+            STEP 2: ADAPTIVE FINAL STEP (STUDIO STYLE OR READER COMFORT)
            ================================================================= */}
-        {currentStep === 2 && (
+        {currentStep === 2 && startTab === 'reader' && (
+          <div className="w-full space-y-4 animate-in fade-in slide-in-from-right-4 duration-200 text-center">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Personalized Reading Comfort</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+                Set Your Calm Mushaf Style
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Tajweed colors, Hifz recall mode &amp; 1-tap verse cards — ready whenever you are.
+              </p>
+            </div>
+
+            {/* Live Reader Card Preview */}
+            <div
+              className={`w-full rounded-3xl p-4 sm:p-5 border text-center space-y-2.5 shadow-md transition-all ${
+                selectedWarmPaper
+                  ? 'mushaf-warm-card'
+                  : 'bg-white dark:bg-[#131E3A] border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                <span>Al-Fatihah • 1:1</span>
+                <span>{selectedReciter.name.split(' ').slice(0, 2).join(' ')}</span>
+              </div>
+              <div
+                dir="rtl"
+                className="font-quran text-2xl sm:text-3xl font-bold leading-loose text-slate-900 dark:text-white"
+              >
+                {selectedScriptType === 'text_uthmani_tajweed' ? (
+                  <span>
+                    بِسْمِ <span className="laam_shamsiyah">ٱ</span>للَّهِ{' '}
+                    <span className="laam_shamsiyah">ٱل</span>رَّحْمَ<span className="madda_normal">ـٰ</span>نِ{' '}
+                    <span className="laam_shamsiyah">ٱل</span>رَّحِ<span className="madda_permissible">ي</span>مِ{' '}
+                    <span className="text-emerald-600 dark:text-emerald-400 text-xl">۝١</span>
+                  </span>
+                ) : (
+                  <span>
+                    بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ{' '}
+                    <span className="text-emerald-600 dark:text-emerald-400 text-xl">۝١</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                In the Name of Allah—the Most Compassionate, Most Merciful.
+              </p>
+            </div>
+
+            {/* Script Selector */}
+            <div className="space-y-1.5 text-left">
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 px-1">
+                Quran Script Style
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'text_uthmani_tajweed', title: 'Tajweed', sub: 'Color Rules' },
+                    { id: 'text_uthmani', title: 'Uthmani', sub: 'Madinah' },
+                    { id: 'text_indopak', title: 'IndoPak', sub: 'South Asian' },
+                  ] as const
+                ).map((s) => {
+                  const active = selectedScriptType === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSelectedScriptType(s.id)}
+                      className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-white dark:bg-[#131E3A] text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-emerald-500/40'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">{s.title}</div>
+                      <div
+                        className={`text-[10px] ${
+                          active ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {s.sub}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Surface Comfort Selector */}
+            <div className="space-y-1.5 text-left">
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 px-1">
+                Reading Surface Comfort
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedWarmPaper(false);
+                    onSetTheme?.('light');
+                  }}
+                  className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
+                    theme === 'light' && !selectedWarmPaper
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 ring-1 ring-emerald-500/40'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131E3A]'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">Crisp Light</div>
+                  <div className="text-[10px] text-slate-500">Clean white</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedWarmPaper(true);
+                    onSetTheme?.('light');
+                  }}
+                  className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
+                    selectedWarmPaper
+                      ? 'border-amber-500 bg-[#FBF7EE] dark:bg-amber-950/40 ring-1 ring-amber-500/40'
+                      : 'border-slate-200 dark:border-slate-800 bg-[#FBF7EE] dark:bg-[#161A26]'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-amber-950 dark:text-amber-200">Warm Paper</div>
+                  <div className="text-[10px] text-amber-800/75 dark:text-amber-300/75">Eye comfort</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedWarmPaper(false);
+                    onSetTheme?.('dark');
+                  }}
+                  className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
+                    theme === 'dark' && !selectedWarmPaper
+                      ? 'border-emerald-500 bg-slate-900 ring-1 ring-emerald-500/40'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-900'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-white">Night Mode</div>
+                  <div className="text-[10px] text-slate-400">Low light</div>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {currentStep === 2 && startTab === 'studio' && (
           <div className="w-full space-y-4 animate-in fade-in slide-in-from-right-4 duration-200 text-center">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
@@ -518,11 +673,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
             {/* Live Interactive Preview Mockup */}
             <div
-              className="w-full max-w-[260px] mx-auto rounded-3xl p-4 border-2 border-emerald-500/50 shadow-xl space-y-2.5 text-center relative overflow-hidden transition-all duration-300"
+              className="w-full max-w-[260px] mx-auto rounded-3xl p-4 border-2 border-emerald-500/50 shadow-xl space-y-2 text-center relative overflow-hidden transition-all duration-300"
               style={{ background: activeTemplate.previewGradient }}
             >
-              <div className="text-[10px] font-semibold text-white/80 tracking-wider uppercase">
-                Al-Fatihah • Ayah 1
+              <div className="space-y-0.5">
+                <div
+                  dir="rtl"
+                  className="font-quran text-base font-bold text-amber-100/95 leading-none"
+                >
+                  سورة الفاتحة
+                </div>
+                <div className="text-[10px] font-semibold text-white/75 tracking-wider uppercase">
+                  Surah Al-Fatihah • Ayah 1
+                </div>
               </div>
               <div
                 dir="rtl"

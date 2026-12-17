@@ -259,7 +259,12 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center bg-black/70 backdrop-blur-sm transition-opacity">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Discover Surahs and Passages"
+      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center bg-black/70 backdrop-blur-sm transition-opacity"
+    >
       <div className="absolute inset-0" onClick={onClose} />
 
       <div className="relative w-full sm:max-w-xl sm:mx-auto bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200 transition-colors">
@@ -292,6 +297,40 @@ export const SurahDrawer: React.FC<SurahDrawerProps> = ({
               type="text"
               placeholder="Try '2:255', 'with hardship', 'Ayat Al-Kursi', 'Mulk'..."
               value={search}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                if (parsedVerseJump) {
+                  onSelectChapter(
+                    parsedVerseJump.surahId,
+                    parsedVerseJump.startAyah,
+                    parsedVerseJump.endAyah
+                  );
+                  onClose();
+                } else if (matchedFamousPassages.length > 0) {
+                  const fp = matchedFamousPassages[0];
+                  onSelectChapter(fp.surahId, fp.startAyah, fp.endAyah);
+                  onClose();
+                } else if (filteredChapters.length > 0 && search.trim()) {
+                  const ch = filteredChapters[0];
+                  const safeEnd = resolveSafeEndAyah(
+                    ch.id,
+                    1,
+                    Math.min(ch.verses_count, 5),
+                    ch.verses_count
+                  );
+                  onSelectChapter(ch.id, 1, safeEnd);
+                  onClose();
+                } else if (verseHits.length > 0) {
+                  const hit = verseHits[0];
+                  const safeEnd = resolveSafeEndAyah(
+                    hit.surahId,
+                    hit.ayahNumber,
+                    hit.ayahNumber
+                  );
+                  onSelectChapter(hit.surahId, hit.ayahNumber, safeEnd);
+                  onClose();
+                }
+              }}
               onChange={(e) => {
                 setSearch(e.target.value);
                 if (

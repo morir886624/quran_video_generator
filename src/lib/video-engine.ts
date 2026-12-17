@@ -1,6 +1,7 @@
 import { AspectRatio, Chapter, Verse, VideoConfig } from '@/types/quran';
 import { BACKGROUND_PRESETS } from './constants';
 import { cleanTranslationText } from './quran-api';
+import { isRtlText } from './user-engagement';
 
 export interface Particle {
   x: number;
@@ -296,27 +297,30 @@ function drawCenterVerse(
   const floatOffset = config.textMotion ? Math.sin(progress * Math.PI) * 8 : 0;
   const centerY = height * 0.48 + floatOffset;
 
-  // 1. Top Surah & Ayah Header ("Ayah" & "Surah {name}, Ayah {number}")
+  // 1. Top Surah & Ayah Header (Ornate Arabic Surah Crown + Clean Reference Subtitle)
   if (config.showSurahBadge && chapter) {
-    const badgeY = height * 0.13;
-    const titleSize = config.surahTitleFontSize || 30;
-    ctx.font = `700 ${titleSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const badgeY = height * 0.125;
+    const titleSize = config.surahTitleFontSize || 32;
+    const hasArabicTitle = Boolean(chapter.name_arabic);
+    ctx.font = hasArabicTitle
+      ? `700 ${Math.round(titleSize * 1.15)}px "${config.arabicFontFamily || 'Amiri Quran'}", "Amiri", serif`
+      : `700 ${titleSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = config.surahTitleColor || '#FFFFFF';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Ayah', width / 2, badgeY);
+    ctx.fillText(hasArabicTitle ? `سورة ${chapter.name_arabic}` : `Surah ${chapter.name_simple}`, width / 2, badgeY);
 
-    const subSize = config.badgeFontSize || 18;
-    ctx.font = `500 ${subSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillStyle = config.badgeTextColor || 'rgba(148, 163, 184, 0.9)';
+    const subSize = config.badgeFontSize || 20;
+    ctx.font = `600 ${subSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillStyle = config.badgeTextColor || 'rgba(226, 232, 240, 0.92)';
     ctx.fillText(
-      `Surah ${chapter.name_simple}, Ayah ${verse.verse_number}`,
+      `Surah ${chapter.name_simple} • Ayah ${verse.verse_number}`,
       width / 2,
-      badgeY + titleSize * 0.85
+      badgeY + titleSize * 1.08
     );
   }
 
-  // 2. Center Arabic Verse Calligraphy
+  // 2. Center Arabic Verse Calligraphy (with smart auto-fit for long verses like Ayat Al-Kursi)
   const paddingX = width * 0.08;
   const maxContentWidth = width - paddingX * 2;
 
@@ -331,62 +335,95 @@ function drawCenterVerse(
     ? `${rawText} ۝${toArabicDigits(verse.verse_number)}`
     : rawText;
 
-  const arabicFontSize = config.arabicFontSize || 38;
-  ctx.font = `600 ${arabicFontSize}px "${config.arabicFontFamily || 'Amiri Quran'}", "Amiri", serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  const rawTranslationText =
+    config.showTranslation && verse.translations && verse.translations[0]
+      ? cleanTranslationText(verse.translations[0].text)
+      : '';
+  const translationIsRtl = isRtlText(rawTranslationText);
+  const activePersianText =
+    config.showPersianTafsir ? persianTafsirText || verse.persianTafsir || '' : '';
 
-  const arabicLines = wrapText(ctx, arabicText, maxContentWidth);
-  const arabicLineHeight = arabicFontSize * 1.7;
-  const totalArabicHeight = arabicLines.length * arabicLineHeight;
+  const baseArabicSize = config.arabicFontSize || 38;
+  const baseSubtitleSize = config.translationFontSize || config.persianFontSize || 20;
+  const maxAllowedBlockHeight = height * (config.aspectRatio === '16:9' ? 0.54 : 0.62);
 
-  // 3. Prepare English Translation Subtitle
+  let fitScale = 1;
+  let arabicFontSize = baseArabicSize;
+  let translationFontSize = baseSubtitleSize;
+  let persianFontSize = baseSubtitleSize;
+  let arabicLines: string[] = [];
   let englishLines: string[] = [];
-  const subtitleFontSize = config.translationFontSize || config.persianFontSize || 20;
-  const translationFontSize = subtitleFontSize;
-  const englishLineHeight = translationFontSize * 1.5;
-  let totalEnglishHeight = 0;
-
-  if (config.showTranslation && verse.translations && verse.translations[0]) {
-    const rawTranslation = verse.translations[0].text;
-    const cleanText = cleanTranslationText(rawTranslation);
-
-    ctx.font = `400 ${translationFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    englishLines = wrapText(ctx, cleanText, maxContentWidth * 0.92);
-    if (englishLines.length > 0) {
-      totalEnglishHeight = englishLines.length * englishLineHeight;
-    }
-  }
-
-  // 4. Prepare Persian Tafsir Subtitle (shares exact same size as translation)
   let persianLines: string[] = [];
-  const persianFontSize = subtitleFontSize;
-  const persianLineHeight = persianFontSize * 1.6;
+  let arabicLineHeight = arabicFontSize * 1.7;
+  let englishLineHeight = translationFontSize * 1.5;
+  let persianLineHeight = persianFontSize * 1.6;
+  let totalArabicHeight = 0;
+  let totalEnglishHeight = 0;
   let totalPersianHeight = 0;
-  const activePersianText = persianTafsirText || verse.persianTafsir || '';
+  let gapBetweenSubtitles = 0;
+  let subtitleSpacing = 0;
+  let totalBlockHeight = 0;
 
-  if (config.showPersianTafsir && activePersianText) {
-    ctx.font = `400 ${persianFontSize}px "Vazirmatn", "Amiri", "Plus Jakarta Sans", system-ui, sans-serif`;
-    persianLines = wrapText(ctx, activePersianText, maxContentWidth * 0.92);
-    if (persianLines.length > 0) {
-      totalPersianHeight = persianLines.length * persianLineHeight;
+  for (let pass = 0; pass < 6; pass++) {
+    arabicFontSize = Math.max(20, Math.round(baseArabicSize * fitScale));
+    translationFontSize = Math.max(12, Math.round(baseSubtitleSize * fitScale));
+    persianFontSize = translationFontSize;
+
+    ctx.font = `600 ${arabicFontSize}px "${config.arabicFontFamily || 'Amiri Quran'}", "Amiri", serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    arabicLines = wrapText(ctx, arabicText, maxContentWidth);
+    arabicLineHeight = arabicFontSize * 1.68;
+    totalArabicHeight = arabicLines.length * arabicLineHeight;
+
+    englishLines = [];
+    totalEnglishHeight = 0;
+    englishLineHeight = translationFontSize * (translationIsRtl ? 1.6 : 1.48);
+    if (rawTranslationText) {
+      ctx.font = translationIsRtl
+        ? `400 ${translationFontSize}px "Vazirmatn", "Amiri", "Plus Jakarta Sans", system-ui, sans-serif`
+        : `400 ${translationFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      englishLines = wrapText(ctx, rawTranslationText, maxContentWidth * 0.92);
+      if (englishLines.length > 0) {
+        totalEnglishHeight = englishLines.length * englishLineHeight;
+      }
     }
+
+    persianLines = [];
+    totalPersianHeight = 0;
+    persianLineHeight = persianFontSize * 1.6;
+    if (activePersianText) {
+      ctx.font = `400 ${persianFontSize}px "Vazirmatn", "Amiri", "Plus Jakarta Sans", system-ui, sans-serif`;
+      persianLines = wrapText(ctx, activePersianText, maxContentWidth * 0.92);
+      if (persianLines.length > 0) {
+        totalPersianHeight = persianLines.length * persianLineHeight;
+      }
+    }
+
+    const hasEng = englishLines.length > 0;
+    const hasPer = persianLines.length > 0;
+    gapBetweenSubtitles = hasEng && hasPer ? Math.round(24 * fitScale) : 0;
+    subtitleSpacing = hasEng || hasPer ? Math.round(26 * fitScale) : 0;
+    totalBlockHeight =
+      totalArabicHeight + subtitleSpacing + totalEnglishHeight + totalPersianHeight + gapBetweenSubtitles;
+
+    if (totalBlockHeight <= maxAllowedBlockHeight || fitScale <= 0.56) {
+      break;
+    }
+    fitScale = Math.max(0.55, fitScale * Math.min(0.88, Math.sqrt(maxAllowedBlockHeight / totalBlockHeight)));
   }
 
   const hasEnglish = englishLines.length > 0;
   const hasPersian = persianLines.length > 0;
   const hasSubtitles = hasEnglish || hasPersian;
-  const gapBetweenSubtitles = hasEnglish && hasPersian ? 26 : 0;
-  const subtitleSpacing = hasSubtitles ? 28 : 0;
-  const totalSubtitleHeight = totalEnglishHeight + totalPersianHeight + gapBetweenSubtitles;
 
   // Calculate starting Y for balanced center positioning
-  const totalBlockHeight = totalArabicHeight + subtitleSpacing + totalSubtitleHeight;
   let startArabicY = centerY - totalBlockHeight / 2 + arabicLineHeight / 2;
 
-  // If text is tall, push it up gracefully
-  if (startArabicY < height * 0.19) {
-    startArabicY = height * 0.19;
+  // Keep generous breathing room below top Surah crown
+  const minTopY = config.showSurahBadge && chapter ? height * 0.23 : height * 0.14;
+  if (startArabicY < minTopY) {
+    startArabicY = minTopY;
   }
 
   // Draw Central Soft Backdrop Card for ultimate mobile readability
@@ -528,9 +565,11 @@ function drawCenterVerse(
     // Draw top divider after Arabic calligraphy
     drawDivider(currentY - 14);
 
-    // Draw English Subtitle function
+    // Draw Primary Translation Subtitle function (auto-supports RTL Urdu/Persian/Arabic too)
     const drawEnglishBlock = () => {
-      ctx.font = `400 ${translationFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.font = translationIsRtl
+        ? `400 ${translationFontSize}px "Vazirmatn", "Amiri", "Plus Jakarta Sans", system-ui, sans-serif`
+        : `400 ${translationFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
       ctx.fillStyle = config.translationTextColor || '#CBD5E1';
       ctx.textAlign = 'center';
       englishLines.forEach((tLine, tIdx) => {
@@ -620,14 +659,14 @@ function drawIslamicAccents(
     ctx.fill();
   }
 
-  // Subtle watermark / branding at bottom: "Powered by Quran.com"
+  // Subtle watermark / branding at bottom
   if (config.showWatermark) {
     const wmFontSize = config.watermarkFontSize || 18;
-    ctx.font = `500 ${wmFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.font = `600 ${wmFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = config.watermarkColor || 'rgba(255, 255, 255, 0.4)';
-    const wmText = config.watermarkText || 'Powered by Quran.com';
+    ctx.fillStyle = config.watermarkColor || 'rgba(255, 255, 255, 0.48)';
+    const wmText = config.watermarkText?.trim() || 'Quran Video Studio';
     ctx.fillText(wmText, width / 2, barY - 14);
   }
 

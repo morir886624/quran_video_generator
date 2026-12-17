@@ -17,6 +17,8 @@ import { VideoConfig } from '@/types/quran';
 import {
   BookmarkedAyah,
   QUICK_START_REEL_RECIPES,
+  buildShareableVerseUrl,
+  parseAyahRangeString,
 } from '@/lib/user-engagement';
 import { resolveSafeEndAyah } from '@/lib/daily-suggestions';
 import { ShareModal } from './ShareModal';
@@ -179,6 +181,21 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
       });
     };
   }, []);
+
+  useEffect(() => {
+    const hasOpenModal =
+      activeYoutubeVideo !== null || isClearConfirmOpen || pendingDelete !== null;
+    if (!hasOpenModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveYoutubeVideo(null);
+        setIsClearConfirmOpen(false);
+        setPendingDelete(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeYoutubeVideo, isClearConfirmOpen, pendingDelete]);
 
   const handleDeleteVideo = (vid: ExportedVideoItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -737,7 +754,7 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
                         </div>
                         <div
                           dir="rtl"
-                          className="font-quran text-xl text-slate-900 dark:text-amber-100 leading-loose line-clamp-2"
+                          className="font-quran text-right text-xl text-slate-900 dark:text-amber-100 leading-loose line-clamp-2"
                         >
                           {bm.arabicSnippet}
                         </div>
@@ -816,12 +833,19 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
                 <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
                   <span>TikTok &amp; Instagram Reels Caption:</span>
                   <button
-                    onClick={() =>
+                    onClick={() => {
+                      const parsedRange = parseAyahRangeString(activeYoutubeVideo.verseRange);
+                      const link = buildShareableVerseUrl({
+                        surahId: activeYoutubeVideo.chapterId,
+                        startAyah: parsedRange.startAyah,
+                        endAyah: parsedRange.endAyah,
+                        tab: 'studio',
+                      });
                       copyText(
-                        `📖 Surah ${activeYoutubeVideo.chapterName} (${activeYoutubeVideo.verseRange}) • Recited by ${activeYoutubeVideo.reciterName}\n\n${activeYoutubeVideo.fullTranslationText.slice(0, 220)}${activeYoutubeVideo.fullTranslationText.length > 220 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels`,
+                        `📖 Surah ${activeYoutubeVideo.chapterName} (${activeYoutubeVideo.verseRange}) • Recited by ${activeYoutubeVideo.reciterName}\n\n${activeYoutubeVideo.fullTranslationText.slice(0, 200)}${activeYoutubeVideo.fullTranslationText.length > 200 ? '...' : ''}\n\n✨ ${link}\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels`,
                         setCopiedReels
-                      )
-                    }
+                      );
+                    }}
                     className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer"
                   >
                     {copiedReels ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -916,8 +940,17 @@ export const CreationsView: React.FC<CreationsViewProps> = ({
 
       {/* Confirmation Modal to Clear All Videos */}
       {isClearConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Clear All Exported Videos"
+          onClick={() => setIsClearConfirmOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl"
+          >
             <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
               <AlertTriangle className="w-6 h-6" />
             </div>

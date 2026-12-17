@@ -11,7 +11,7 @@ import {
 import { cleanTranslationText, fetchPersianTafsirSurah } from '@/lib/quran-api';
 import { getReciterAyahUrl, POPULAR_RECITERS } from '@/lib/constants';
 import { saveExportedVideo } from '@/lib/storage-db';
-import { incrementEngagementMetric } from '@/lib/user-engagement';
+import { incrementEngagementMetric, buildShareableVerseUrl } from '@/lib/user-engagement';
 import { ShareModal } from './ShareModal';
 import {
   Download,
@@ -69,6 +69,7 @@ interface VideoExportModalProps {
   chapterAudioMap?: Record<string, string>;
   chapter: Chapter | null;
   config: VideoConfig;
+  onChangeConfig?: (updates: Partial<VideoConfig>) => void;
   reciter?: Reciter;
   selectedTranslationId?: number;
   onViewInCreations?: () => void;
@@ -84,6 +85,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   chapterAudioMap = {},
   chapter,
   config,
+  onChangeConfig,
   reciter,
   selectedTranslationId,
   onViewInCreations,
@@ -232,6 +234,13 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
       .filter((t) => t.trim().length > 4)
       .join('\n\n');
 
+    const shareLink = buildShareableVerseUrl({
+      surahId: chapter?.id || 1,
+      startAyah: batchVerses[0]?.verse_number,
+      endAyah: batchVerses[batchVerses.length - 1]?.verse_number,
+      tab: 'studio',
+    });
+
     const youtubeDescription = `${chapter?.name_simple || 'Quran'} (${rangeStr})
 Reciter: ${reciterName}
 Surah #${chapter?.id} • ${chapter?.name_arabic}
@@ -244,7 +253,7 @@ ${fullTranslationText}
 ${config.showPersianTafsir && fullPersianText ? `\n\n🕌 PERSIAN TAFSIR (تفسیر فارسی):\n${fullPersianText}` : ''}
 
 ---
-Created with Quran Video Studio • Powered by Quran.com API
+✨ Made free with Quran Video Studio: ${shareLink}
 #Quran #Shorts #Reels #QuranRecitation #Islam #Muslim #AlQuran #IslamicShorts`;
 
     return {
@@ -431,6 +440,28 @@ Created with Quran Video Studio • Powered by Quran.com API
     }
   };
 
+  const isExporting = step === 'exporting' && !error;
+
+  const estimatedSelectedDurationSec = useMemo(() => {
+    const rawSec = verses.reduce(
+      (sum, v) => sum + Math.max(3, Math.round((v.text_uthmani?.length || 45) * 0.12)),
+      0
+    );
+    return Math.max(3, Math.round(rawSec / (config.playbackSpeed || 1.0)));
+  }, [verses, config.playbackSpeed]);
+
+  useEffect(() => {
+    if (!isOpen || isExporting) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        cancelRef.current = true;
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isExporting, onClose]);
+
   if (!isOpen) return null;
 
   const activeResult: ExportedBatchResult | undefined =
@@ -520,11 +551,27 @@ Created with Quran Video Studio • Powered by Quran.com API
     setTimeout(() => setSuccess(false), 2000);
   };
 
-  const isExporting = step === 'exporting' && !error;
+  const activeReelsCaption = activeResult
+    ? `📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 200)}${activeResult.fullTranslationText.length > 200 ? '...' : ''}\n\n✨ ${buildShareableVerseUrl({
+        surahId: chapter?.id || 1,
+        startAyah: activeResult.startAyah,
+        endAyah: activeResult.endAyah,
+        tab: 'studio',
+      })}\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels`
+    : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Export Quran Video"
+      onClick={() => {
+        if (!isExporting) handleClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
       <div
+        onClick={(e) => e.stopPropagation()}
         className={`relative w-full ${
           step === 'options' ? 'max-w-md p-4 sm:p-5' : 'max-w-2xl p-5 sm:p-6'
         } bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto transition-all`}
@@ -608,7 +655,7 @@ Created with Quran Video Studio • Powered by Quran.com API
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                       Current studio selection ({verses.length}{' '}
-                      {verses.length === 1 ? 'ayah' : 'ayahs'})
+                      {verses.length === 1 ? 'ayah' : 'ayahs'} • ~{estimatedSelectedDurationSec}s)
                     </p>
                   </div>
                 </div>
@@ -739,6 +786,36 @@ Created with Quran Video Studio • Powered by Quran.com API
                 </div>
               )}
             </div>
+
+            {/* Video Quality / Frame Rate Strip */}
+            {onChangeConfig && (
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    HD Export Frame Rate
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {config.aspectRatio} • 1080p HD with synced audio
+                  </div>
+                </div>
+                <div className="inline-flex p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0">
+                  {([30, 60] as const).map((fpsOpt) => (
+                    <button
+                      key={fpsOpt}
+                      type="button"
+                      onClick={() => onChangeConfig({ fps: fpsOpt })}
+                      className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-all cursor-pointer ${
+                        (config.fps || 30) === fpsOpt
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {fpsOpt} FPS {fpsOpt === 30 ? 'Fast' : 'Pro'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Compact Action Footer */}
             <div className="flex items-center justify-end gap-2 pt-1.5">
@@ -1079,12 +1156,7 @@ Created with Quran Video Studio • Powered by Quran.com API
                   <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
                     <span>Ready-to-Paste Reels / TikTok Caption:</span>
                     <button
-                      onClick={() =>
-                        copyToClipboard(
-                          `📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 220)}${activeResult.fullTranslationText.length > 220 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah #Reels #Islam`,
-                          setCopiedTiktok
-                        )
-                      }
+                      onClick={() => copyToClipboard(activeReelsCaption, setCopiedTiktok)}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
                     >
                       {copiedTiktok ? (
@@ -1096,7 +1168,7 @@ Created with Quran Video Studio • Powered by Quran.com API
                     </button>
                   </div>
                   <div className="p-3 rounded-xl bg-white dark:bg-slate-800/80 border border-emerald-200/60 dark:border-transparent text-xs text-slate-800 dark:text-slate-200 select-text whitespace-pre-line leading-relaxed">
-                    {`📖 Surah ${chapter?.name_simple || 'Quran'} (${activeResult.rangeStr}) • Recited by ${reciterName}\n\n${activeResult.fullTranslationText.slice(0, 180)}${activeResult.fullTranslationText.length > 180 ? '...' : ''}\n\n#Quran #IslamicReminder #QuranRecitation #QuranTok #DailyAyah`}
+                    {activeReelsCaption}
                   </div>
                 </div>
               )}

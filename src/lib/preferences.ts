@@ -24,6 +24,7 @@ export interface UserPreferences {
   showWordByWord: boolean;
   showAyahNumber: boolean;
   tafsirEdition?: string;
+  warmPaperMode?: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -40,6 +41,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showWordByWord: false,
   showAyahNumber: true,
   tafsirEdition: 'persian-mokhtasar',
+  warmPaperMode: false,
 };
 
 export const POPULAR_TRANSLATIONS: Array<{

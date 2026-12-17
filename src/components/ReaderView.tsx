@@ -29,8 +29,6 @@ import {
   Video,
   CheckSquare,
   Square,
-  Copy,
-  Check,
   Sparkles,
   BookOpen,
   Info,
@@ -55,14 +53,25 @@ import {
   Plus,
   Share2,
   Eye,
+  EyeOff,
   X,
   Clock,
+  Flame,
+  ArrowRight,
+  Scroll,
+  Target,
 } from 'lucide-react';
 import {
+  LastReadPosition,
+  UserEngagementStats,
   saveLastRead,
   incrementEngagementMetric,
   buildShareableVerseUrl,
+  getContextualSpiritualPrompt,
+  getDailyGoalProgress,
+  isRtlText,
 } from '@/lib/user-engagement';
+import { VerseShareModal } from './VerseShareModal';
 
 type SurahPlaybackMode = 'off' | 'next-chapter' | 'repeat-chapter' | 'repeat-ayah';
 
@@ -169,10 +178,13 @@ interface ReaderViewProps {
   onSwitchChapter?: (chapterId: number) => void;
   bookmarkedKeys?: Set<string>;
   onToggleBookmark?: (verse: Verse) => void;
-  onCreateReelFromVerse?: (verseNumber: number) => void;
+  onCreateReelFromVerse?: (verseNumber: number, templateId?: string) => void;
   onUpdatePreferences?: (updates: Partial<UserPreferences>) => void;
   chapters?: Chapter[];
   jumpTarget?: { verseKey: string; nonce: number } | null;
+  engagementStats?: UserEngagementStats;
+  lastRead?: LastReadPosition | null;
+  onJumpToPassage?: (surahId: number, startAyah?: number, endAyah?: number) => void;
 }
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
@@ -202,13 +214,38 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   onUpdatePreferences,
   chapters = [],
   jumpTarget,
+  engagementStats,
+  lastRead,
+  onJumpToPassage,
 }) => {
   const { showToast } = useToast();
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
+  const [isHifzMode, setIsHifzMode] = useState<boolean>(false);
+  const [revealedHifzKeys, setRevealedHifzKeys] = useState<Set<string>>(new Set());
+  const [shareModalVerse, setShareModalVerse] = useState<Verse | null>(null);
   const [showTajweedLegend, setShowTajweedLegend] = useState<boolean>(false);
   const [highlightedVerseKey, setHighlightedVerseKey] = useState<string | null>(null);
   const [isTopPlayerOutOfView, setIsTopPlayerOutOfView] = useState<boolean>(false);
   const topPlayerRef = useRef<HTMLDivElement | null>(null);
+
+  const warmPaperMode = Boolean(preferences?.warmPaperMode);
+  const dailyGoalProgress = useMemo(
+    () => getDailyGoalProgress(engagementStats),
+    [engagementStats]
+  );
+  const contextualPrompt = useMemo(() => getContextualSpiritualPrompt(), []);
+
+  const toggleRevealHifzVerse = (verseKey: string) => {
+    setRevealedHifzKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(verseKey)) {
+        next.delete(verseKey);
+      } else {
+        next.add(verseKey);
+      }
+      return next;
+    });
+  };
   // ---------------------------------------------------------------------------
   // 1. Audio Playback & Sequential Recitation Pacer
   // ---------------------------------------------------------------------------
@@ -1136,9 +1173,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   };
 
   // ---------------------------------------------------------------------------
-  // 4. Reading Helpers (Copy, Word-by-word, etc.)
+  // 4. Reading Helpers (Word-by-word, font size, scripts)
   // ---------------------------------------------------------------------------
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showWordByWord, setShowWordByWord] = useState<boolean>(
     preferences?.showWordByWord ?? false
   );
@@ -1227,43 +1263,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     onUpdatePreferences?.({ arabicScriptType: nextScript });
   };
 
-  const handleShareVerse = async (verse: Verse) => {
-    const scriptKey = preferences?.arabicScriptType || 'text_uthmani';
-    const rawArabic = cleanTranslationText(
-      (verse[scriptKey] as string | undefined) || verse.text_uthmani
-    );
-    const transText = cleanTranslationText(verse.translations?.[0]?.text || '');
-    const shareUrl = buildShareableVerseUrl({
-      surahId: chapter.id,
-      startAyah: verse.verse_number,
-      endAyah: verse.verse_number,
-      tab: 'reader',
-    });
-    const text = `${rawArabic}\n\n"${transText}"\n— Surah ${chapter.name_simple} (${verse.verse_key})\n${shareUrl}`;
-
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: `Surah ${chapter.name_simple} • Ayah ${verse.verse_key}`,
-          text,
-          url: shareUrl,
-        });
-        return;
-      } catch {
-        // User cancelled or fallback to clipboard
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast({
-        message: `Verse & shareable link copied (${chapter.name_simple} ${verse.verse_key})`,
-        type: 'success',
-      });
-    } catch {
-      showToast({ message: 'Could not copy verse link', type: 'error' });
-    }
-  };
-
   const handleShareSurah = async () => {
     const shareUrl = buildShareableVerseUrl({
       surahId: chapter.id,
@@ -1306,17 +1305,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const showFloatingMiniPlayer =
     (isTopPlayerOutOfView || isFocusMode) &&
     (isPlaying || currentTime > 0 || currentPlayingIndex > 0);
-
-  const handleCopy = (verse: Verse) => {
-    // @ts-ignore
-    const scriptText = cleanTranslationText(verse[preferences?.arabicScriptType || 'text_uthmani'] || verse.text_uthmani);
-    const text = `${scriptText}\n${cleanTranslationText(
-      verse.translations?.[0]?.text || ''
-    )}\n(Surah ${chapter.name_simple} ${verse.verse_key})`;
-    navigator.clipboard.writeText(text);
-    setCopiedKey(verse.verse_key);
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
 
   return (
     <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 pb-36">
@@ -1386,6 +1374,104 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               />
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SECTION 0: GENTLE DAILY JOURNEY & QUICK CONTINUE STRIP                */}
+      {/* ===================================================================== */}
+      {!isFocusMode && (
+        <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* Daily Micro-Goal Progress Card */}
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-800/80 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                  dailyGoalProgress.isComplete
+                    ? 'bg-emerald-500 text-white shadow-sm'
+                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {dailyGoalProgress.isComplete ? (
+                  <CheckCircle2 className="w-4 h-4" />
+                ) : (
+                  <Target className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                  <span className="text-slate-800 dark:text-slate-100 truncate">
+                    {dailyGoalProgress.isComplete
+                      ? 'MashaAllah! Daily goal reached'
+                      : `${dailyGoalProgress.current}/${dailyGoalProgress.target} ${dailyGoalProgress.unit} today`}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 shrink-0">
+                    <Flame className="w-3 h-3 fill-current" />
+                    {engagementStats?.currentStreak || 1}d
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      dailyGoalProgress.isComplete
+                        ? 'bg-emerald-500'
+                        : 'bg-gradient-to-r from-emerald-500 to-amber-400'
+                    }`}
+                    style={{ width: `${Math.max(dailyGoalProgress.percent, dailyGoalProgress.current > 0 ? 12 : 4)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Contextual Sunnah or Continue Last Read Pill */}
+          {lastRead && lastRead.chapterId !== chapter.id && onJumpToPassage ? (
+            <button
+              type="button"
+              onClick={() =>
+                onJumpToPassage(lastRead.chapterId, lastRead.verseNumber, lastRead.verseNumber)
+              }
+              className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-emerald-50/70 hover:bg-emerald-50 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55 border border-emerald-500/25 text-left transition-all active:scale-[0.99] cursor-pointer"
+            >
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <Clock className="w-3 h-3" />
+                  Continue Where You Left Off
+                </span>
+                <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  Surah {lastRead.chapterName} • Ayah {lastRead.verseNumber}
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (onJumpToPassage) {
+                  onJumpToPassage(
+                    contextualPrompt.surahId,
+                    contextualPrompt.startAyah,
+                    contextualPrompt.endAyah
+                  );
+                } else if (onSwitchChapter) {
+                  onSwitchChapter(contextualPrompt.surahId);
+                }
+              }}
+              className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500/10 to-teal-500/10 hover:from-emerald-500/15 hover:to-teal-500/15 dark:from-emerald-950/45 dark:to-teal-950/35 border border-emerald-500/25 text-left transition-all active:scale-[0.99] cursor-pointer"
+            >
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  <Sparkles className="w-3 h-3 text-amber-500" />
+                  {contextualPrompt.badge}
+                </span>
+                <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  {contextualPrompt.title}
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            </button>
+          )}
         </div>
       )}
 
@@ -1806,12 +1892,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
           {/* Controls Strip */}
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
-            {/* Mode Toggles */}
+            {/* Mode Toggles: Reading | Tafsir | Hifz Practice */}
             <div className="inline-flex rounded-xl p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
               <button
-                onClick={() => setIsTafsirMode(false)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  !isTafsirMode
+                type="button"
+                onClick={() => {
+                  setIsTafsirMode(false);
+                  setIsHifzMode(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  !isTafsirMode && !isHifzMode
                     ? 'bg-white dark:bg-[#0B1120] text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
                 }`}
@@ -1819,8 +1909,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 Reading
               </button>
               <button
-                onClick={() => setIsTafsirMode(true)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                type="button"
+                onClick={() => {
+                  setIsTafsirMode(true);
+                  setIsHifzMode(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   isTafsirMode
                     ? 'bg-emerald-500 dark:bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -1828,7 +1922,43 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               >
                 Tafsir
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isHifzMode;
+                  setIsHifzMode(next);
+                  if (next) {
+                    setIsTafsirMode(false);
+                    setRevealedHifzKeys(new Set());
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  isHifzMode
+                    ? 'bg-amber-500 text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
+                title="Memorization Practice: Hide Arabic text and tap any verse to test recall"
+              >
+                Hifz
+              </button>
             </div>
+
+            {/* Warm Mushaf Paper Comfort Toggle */}
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePreferences?.({ warmPaperMode: !warmPaperMode })
+              }
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                warmPaperMode
+                  ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                  : 'bg-white dark:bg-[#0B1120] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+              title="Toggle warm parchment Mushaf paper background for eye comfort"
+            >
+              <Scroll className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Warm Paper</span>
+            </button>
 
             {/* Tafsir Selector Dropdown (Shown only in Tafsir Mode) */}
             {isTafsirMode && (
@@ -1946,6 +2076,31 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             )}
           </div>
 
+          {/* Hifz Memorization Helper Banner */}
+          {isHifzMode && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs animate-in fade-in duration-150">
+              <span className="text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1.5">
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>Hifz Recall Active — Tap any blurred verse to peek &amp; verify.</span>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (revealedHifzKeys.size >= verses.length) {
+                      setRevealedHifzKeys(new Set());
+                    } else {
+                      setRevealedHifzKeys(new Set(verses.map((v) => v.verse_key)));
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 font-bold text-[11px] cursor-pointer"
+                >
+                  {revealedHifzKeys.size >= verses.length ? 'Hide All' : 'Reveal All'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Interactive Tajweed Color Guide Legend */}
           {localScriptType === 'text_uthmani_tajweed' && showTajweedLegend && (
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800/70 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-300 animate-in fade-in duration-150">
@@ -1988,6 +2143,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             const isTafsirLoading = loadingTafsirKeys.has(tafsirKey);
             const shouldShowTafsir =
               isTafsirMode || expandedVerseTafsirs.has(verse.verse_key);
+            const isHifzHidden = isHifzMode && !revealedHifzKeys.has(verse.verse_key);
+            const translationIsRtl = isRtlText(cleanTrans);
 
             return (
               <div
@@ -1997,14 +2154,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   highlightedVerseKey === verse.verse_key ? 'verse-jump-highlight ' : ''
                 }${
                   isCurrentlyPlaying
-                    ? 'bg-emerald-50/80 dark:bg-slate-900/95 border-emerald-500 shadow-md ring-2 ring-emerald-500/40'
+                    ? 'bg-emerald-50/85 dark:bg-slate-900/95 border-emerald-500 shadow-md ring-2 ring-emerald-500/40'
                     : isSelectedForVideo && !isFocusMode
-                    ? 'bg-emerald-50/40 dark:bg-slate-900/80 border-emerald-500/50 shadow-xs'
+                    ? warmPaperMode
+                      ? 'mushaf-warm-card ring-1 ring-emerald-500/40 shadow-xs'
+                      : 'bg-emerald-50/40 dark:bg-slate-900/80 border-emerald-500/50 shadow-xs'
+                    : warmPaperMode
+                    ? 'mushaf-warm-card shadow-xs'
                     : 'bg-white dark:bg-slate-900/60 hover:bg-slate-50/80 dark:hover:bg-slate-900/80 border-slate-200 dark:border-slate-800 shadow-xs'
                 }`}
               >
                 {/* Verse Card Header Row */}
-                <div className="flex items-center justify-between gap-2 mb-4 border-b border-slate-200/80 dark:border-slate-800/70 pb-3">
+                <div className="flex items-center justify-between gap-2 mb-4 border-b border-slate-200/70 dark:border-slate-800/70 pb-3">
                   <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                     {/* Ayah Key Badge */}
                     <span
@@ -2029,8 +2190,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
                     {/* Single Play / Pause Button */}
                     <button
+                      type="button"
                       onClick={() => handleVerseCardPlayToggle(vIndex)}
-                      className={`p-1.5 rounded-full transition-all ${
+                      aria-label={isCurrentlyPlaying ? `Pause Ayah ${verse.verse_key}` : `Recite from Ayah ${verse.verse_key}`}
+                      className={`p-2 rounded-full transition-all cursor-pointer ${
                         isCurrentlyPlaying
                           ? 'bg-emerald-600 text-white shadow-sm'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300'
@@ -2044,37 +2207,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       )}
                     </button>
 
-                    {/* Copy Button */}
-                    <button
-                      onClick={() => handleCopy(verse)}
-                      className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400 transition-colors cursor-pointer"
-                      title="Copy Verse Text"
-                    >
-                      {copiedKey === verse.verse_key ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    {/* 1-Tap Share Verse Deep Link Button */}
-                    {!isFocusMode && (
-                      <button
-                        type="button"
-                        onClick={() => handleShareVerse(verse)}
-                        className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400 transition-colors cursor-pointer"
-                        title="Share Verse & Direct Link"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
                     {/* Bookmark Verse Button */}
                     {onToggleBookmark && (
                       <button
                         type="button"
                         onClick={() => onToggleBookmark(verse)}
-                        className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                        aria-label={
+                          bookmarkedKeys.has(verse.verse_key)
+                            ? `Remove bookmark for Ayah ${verse.verse_key}`
+                            : `Bookmark Ayah ${verse.verse_key}`
+                        }
+                        className={`p-2 rounded-full transition-colors cursor-pointer ${
                           bookmarkedKeys.has(verse.verse_key)
                             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
                             : 'bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800/60 dark:hover:bg-slate-700 dark:text-slate-400'
@@ -2095,62 +2238,100 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
                     {/* Tafsir Expand Button */}
                     <button
+                      type="button"
                       onClick={() => toggleSingleVerseTafsir(verse.verse_key)}
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                         shouldShowTafsir
                           ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-700 dark:text-slate-300 border-slate-200 dark:border-transparent'
                       }`}
                       title="Toggle Tafsir for this Ayah"
                     >
-                      <BookOpen className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      <span className="hidden xs:inline sm:inline">Tafsir</span>
+                      <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span className="hidden sm:inline">Tafsir</span>
                     </button>
-                  </div>
 
-                  {/* Right Actions: 1-Tap "Make Reel" + Range Toggle (Hidden in Focus Mode) */}
-                  {!isFocusMode && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {onCreateReelFromVerse && (
+                    {/* Hifz Peek/Hide Toggle when in Memorize Mode */}
+                    {isHifzMode && (
                       <button
                         type="button"
-                        onClick={() => onCreateReelFromVerse(verse.verse_number)}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 transition-all active:scale-95 cursor-pointer"
-                        title="Open Studio starting from this Ayah"
+                        onClick={() => toggleRevealHifzVerse(verse.verse_key)}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 cursor-pointer"
                       >
-                        <Video className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Make Reel</span>
+                        {isHifzHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        <span>{isHifzHidden ? 'Reveal' : 'Hide'}</span>
                       </button>
                     )}
-
-                    <button
-                      onClick={() => onToggleVerse(verse.verse_key)}
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        isSelectedForVideo
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700/60'
-                      }`}
-                      title={isSelectedForVideo ? 'Selected in Video Range' : 'Select for Video'}
-                    >
-                      {isSelectedForVideo ? (
-                        <>
-                          <CheckSquare className="w-3.5 h-3.5" />
-                          <span className="hidden xs:inline sm:inline">Selected</span>
-                        </>
-                      ) : (
-                        <>
-                          <Square className="w-3.5 h-3.5" />
-                          <span className="hidden xs:inline sm:inline">Select</span>
-                        </>
-                      )}
-                    </button>
                   </div>
+
+                  {/* Right Actions: 1-Tap Share Card/Link + Make Reel + Select Range (Hidden in Focus Mode) */}
+                  {!isFocusMode && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* 1-Tap Share Quote Card / Copy / Link Modal */}
+                      <button
+                        type="button"
+                        onClick={() => setShareModalVerse(verse)}
+                        aria-label={`Share Ayah ${verse.verse_key} as quote card or link`}
+                        className="flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
+                        title="Share as HD Quote Card, Copy Text, or Direct Link"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="hidden md:inline">Share</span>
+                      </button>
+
+                      {onCreateReelFromVerse && (
+                        <button
+                          type="button"
+                          onClick={() => onCreateReelFromVerse(verse.verse_number)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 transition-all active:scale-95 cursor-pointer"
+                          title="Open Studio starting from this Ayah"
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Reel</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onToggleVerse(verse.verse_key)}
+                        aria-label={
+                          isSelectedForVideo
+                            ? `Remove Ayah ${verse.verse_key} from video selection`
+                            : `Select Ayah ${verse.verse_key} for video`
+                        }
+                        className={`flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                          isSelectedForVideo
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700/60'
+                        }`}
+                        title={isSelectedForVideo ? 'Selected in Video Range' : 'Select for Video'}
+                      >
+                        {isSelectedForVideo ? (
+                          <>
+                            <CheckSquare className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Selected</span>
+                          </>
+                        ) : (
+                          <>
+                            <Square className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Select</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
 
                 {/* Arabic Calligraphy Verse Text */}
                 <div
-                  className={`text-right font-semibold leading-[2.2] sm:leading-[2.4] tracking-wide mb-4 select-text ${
+                  onClick={isHifzMode ? () => toggleRevealHifzVerse(verse.verse_key) : undefined}
+                  className={`text-right font-semibold leading-[2.2] sm:leading-[2.4] tracking-wide mb-4 transition-all duration-300 ${
+                    isHifzMode ? 'cursor-pointer rounded-2xl' : ''
+                  } ${
+                    isHifzHidden
+                      ? 'blur-[9px] opacity-25 select-none hover:opacity-40'
+                      : 'select-text'
+                  } ${
                     showWordByWord ? 'flex flex-wrap items-start justify-start' : 'block'
                   } ${
                     !preferences?.useCustomColors ? 'text-slate-900 dark:text-white' : ''
@@ -2163,6 +2344,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       : undefined,
                   }}
                   dir="rtl"
+                  title={isHifzHidden ? 'Tap to reveal verse' : undefined}
                 >
                   {showWordByWord && verse.words && verse.words.length > 0 ? (
                     verse.words.map((w) => {
@@ -2251,9 +2433,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   )}
                 </div>
 
-                {/* Translation Display */}
+                {/* Translation Display (Auto RTL for Urdu / Persian / Arabic translations) */}
                 <div
-                  className={`text-left leading-relaxed font-normal select-text ${
+                  dir={translationIsRtl ? 'rtl' : 'ltr'}
+                  className={`leading-relaxed font-normal select-text ${
+                    translationIsRtl ? 'text-right font-persian' : 'text-left'
+                  } ${
                     !preferences?.useCustomColors
                       ? 'text-slate-700 dark:text-slate-300'
                       : ''
@@ -2411,6 +2596,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* 1-Tap Instant HD Verse Quote Card & Share Sheet */}
+      <VerseShareModal
+        isOpen={shareModalVerse !== null}
+        onClose={() => setShareModalVerse(null)}
+        chapter={chapter}
+        verse={shareModalVerse}
+        onMakeReel={onCreateReelFromVerse}
+      />
     </div>
   );
 };

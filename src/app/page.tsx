@@ -178,10 +178,11 @@ export default function Home() {
       document.documentElement.setAttribute('data-theme', activeTheme);
       setTheme(activeTheme);
 
-      // Check if visitor arrived via a shared verse deep link (?surah=2&ayah=255&tab=reader)
+      // Check if visitor arrived via a shared verse deep link (?surah=2&ayah=255&tab=reader&tpl=tiktok-glass)
       const params = new URLSearchParams(window.location.search);
       const hasDeepLinkSurah = Boolean(params.get('surah'));
       const deepLinkTab = params.get('tab');
+      const deepLinkTpl = params.get('tpl');
       if (deepLinkTab === 'reader' || deepLinkTab === 'studio' || deepLinkTab === 'creations') {
         setActiveTab(deepLinkTab);
       }
@@ -207,8 +208,15 @@ export default function Home() {
 
       // Load saved video creation parameters (ayah text size, translation size, colors, effects, etc.)
       const savedVideoCfg = loadSavedVideoConfig();
-      if (savedVideoCfg) {
-        setVideoConfig((prev) => ({ ...prev, ...savedVideoCfg }));
+      const matchedTpl = deepLinkTpl
+        ? VIRAL_STUDIO_TEMPLATES.find((t) => t.id === deepLinkTpl)
+        : undefined;
+      if (savedVideoCfg || matchedTpl) {
+        setVideoConfig((prev) => ({
+          ...prev,
+          ...(savedVideoCfg || {}),
+          ...(matchedTpl?.configUpdates || {}),
+        }));
       }
 
       setBookmarks(loadBookmarks());
@@ -217,6 +225,33 @@ export default function Home() {
     } catch {
       // ignore
     }
+  }, []);
+
+  // Keep engagement stats live whenever any screen records a listened ayah, card, or exported reel
+  useEffect(() => {
+    const onEngagementUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<UserEngagementStats>).detail;
+      if (detail) {
+        setEngagementStats(detail);
+      } else {
+        setEngagementStats(loadAndTouchDailyStreak());
+      }
+    };
+    window.addEventListener('quran-engagement-updated', onEngagementUpdate);
+    return () => window.removeEventListener('quran-engagement-updated', onEngagementUpdate);
+  }, []);
+
+  // Global Ctrl+K / Cmd+K quick Surah & Ayah search shortcut on desktop
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLastRead(loadLastRead());
+        setIsSurahDrawerOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, []);
 
   // Auto-save video creation parameters whenever modified so they persist for all future videos
@@ -437,9 +472,15 @@ export default function Home() {
     [selectedVerseKeys, currentChapterId]
   );
 
-  // 1-Tap "Make Reel" from any Verse Card in Reader
+  // 1-Tap "Make Reel" from any Verse Card or Share Sheet in Reader
   const handleCreateReelFromVerse = useCallback(
-    (verseNumber: number) => {
+    (verseNumber: number, templateId?: string) => {
+      if (templateId) {
+        const tpl = VIRAL_STUDIO_TEMPLATES.find((t) => t.id === templateId);
+        if (tpl) {
+          setVideoConfig((prev) => ({ ...prev, ...tpl.configUpdates }));
+        }
+      }
       const maxV = currentChapter?.verses_count || verses.length || verseNumber;
       const safeEnd = resolveSafeEndAyah(
         currentChapterId,
@@ -722,13 +763,19 @@ export default function Home() {
       if (setup.translationId !== selectedTranslationId) {
         handleSelectTranslation(setup.translationId, setup.translationName);
       }
+      if (setup.arabicScriptType || setup.warmPaperMode !== undefined) {
+        handleUpdatePreferences({
+          ...(setup.arabicScriptType ? { arabicScriptType: setup.arabicScriptType } : {}),
+          ...(setup.warmPaperMode !== undefined ? { warmPaperMode: setup.warmPaperMode } : {}),
+        });
+      }
       const tpl = VIRAL_STUDIO_TEMPLATES.find((t) => t.id === setup.templateId);
       if (tpl) {
         setVideoConfig((prev) => ({ ...prev, ...tpl.configUpdates }));
       }
       setActiveTab(setup.startTab);
     },
-    [handleSelectReciter, selectedTranslationId, handleSelectTranslation]
+    [handleSelectReciter, selectedTranslationId, handleSelectTranslation, handleUpdatePreferences]
   );
 
   // ---------------------------------------------------------------------------
@@ -939,6 +986,11 @@ export default function Home() {
                 onUpdatePreferences={handleUpdatePreferences}
                 chapters={chapters}
                 jumpTarget={jumpTarget}
+                engagementStats={engagementStats}
+                lastRead={lastRead}
+                onJumpToPassage={(surahId, start, end) =>
+                  handleJumpToPassage(surahId, start, end, 'reader')
+                }
               />
             )}
 

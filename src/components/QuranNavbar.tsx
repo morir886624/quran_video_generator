@@ -80,6 +80,9 @@ export const QuranNavbar: React.FC<QuranNavbarProps> = ({
           <span className="text-slate-500 dark:text-slate-300 font-quran text-sm hidden md:inline">
             {currentChapter?.name_arabic}
           </span>
+          <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[9.5px] font-mono font-bold text-slate-400">
+            Ctrl K
+          </kbd>
           <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
         </button>
 
@@ -120,7 +123,7 @@ export const QuranNavbar: React.FC<QuranNavbarProps> = ({
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>Reader</span>
+            <span>Read</span>
           </button>
 
           <button
@@ -155,7 +158,7 @@ export const QuranNavbar: React.FC<QuranNavbarProps> = ({
             }`}
           >
             <Settings className="w-3.5 h-3.5" />
-            <span>Settings</span>
+            <span>Profile</span>
           </button>
         </nav>
 
